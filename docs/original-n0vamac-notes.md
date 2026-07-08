@@ -30,27 +30,27 @@ N0vaMux should treat the original project as reference material, not as the arch
 
 [English](#original-n0vamac-notes) | **日本語**
 
-# オリジナル N0vaMac メモ
+# オリジナル N0vaMac のメモ
 
-種となった素材は `N0vaMac-main.zip`、HoYoverse の N0va Desktop（原神など HoYoverse 系ライブ壁紙）の系譜にある Unity ベースの macOS ライブ壁紙プロジェクトです。
+出発点になったのは `N0vaMac-main.zip` です。HoYoverse 製 N0va Desktop（原神など HoYoverse 系のライブ壁紙アプリ）の流れを汲む、Unity 製の macOS ライブ壁紙プロジェクトでした。
 
-確認した構造：
+中身の構成：
 
-- `src/N0vaMac`：Unity 製壁紙アプリ
-- `src/N0vaMacConfig`：Unity 製設定アプリ
-- `src/WindowApi`：Unity から macOS ネイティブウィンドウを調整するための Objective-C/AppKit プラグイン
+- `src/N0vaMac`：Unity 製の壁紙アプリ本体
+- `src/N0vaMacConfig`：Unity 製の設定アプリ
+- `src/WindowApi`：Unity から macOS ネイティブのウィンドウを操作するための Objective-C/AppKit プラグイン
 
-オリジナルの重要な実装詳細：
+オリジナルの実装で押さえておきたい点：
 
-- Unity バージョン：`2021.2.12f1`
-- 動画再生は Unity の `VideoPlayer` を使用
-- 設定アプリが選択した動画パスを UDP メッセージで送信
-- 選択パスは `path.txt` として永続化
-- ネイティブの `WindowApi` が Unity ウィンドウのレベルとタイトルバースタイルを変更
+- Unity のバージョンは `2021.2.12f1`
+- 動画再生には Unity の `VideoPlayer` を使用
+- 設定アプリは、選択した動画のパスを UDP メッセージで壁紙アプリに送る
+- 選択したパスは `path.txt` に保存される
+- ネイティブ側の `WindowApi` が Unity ウィンドウのレベルとタイトルバーの見た目を変更する
 
-オリジナル README に記載された既知の制限：
+オリジナルの README に書かれていた既知の制限：
 
-- 拡張マルチディスプレイ壁紙は非対応。同時に使えるディスプレイは 1 枚のみ
+- マルチディスプレイへの壁紙拡張は非対応で、同時に使えるのは 1 枚のディスプレイだけ
 
-N0vaMux はオリジナルプロジェクトを、拡張すべきアーキテクチャではなく参考資料として扱います。マルチモニター要件には、`NSScreen` ごとに壁紙ウィンドウを 1 枚、AppKit が直接所有する方式のほうが適しています。
+N0vaMux では、このオリジナルプロジェクトは「拡張していく土台」ではなく、あくまで参考資料として扱います。マルチモニター対応という要件には、`NSScreen` ごとに壁紙ウィンドウを 1 枚ずつ AppKit で直接管理する方式のほうが向いているためです。
 
