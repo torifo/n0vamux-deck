@@ -5,21 +5,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowManager: WallpaperWindowManager?
     private var screenMonitor: ScreenTopologyMonitor?
     private var statusBarController: StatusBarController?
+    private var wallpaperLibrary: WallpaperLibrary?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
-        let configuration = AppConfiguration.parse(arguments: CommandLine.arguments)
+        let wallpaperLibrary = WallpaperLibrary()
+        var configuration = AppConfiguration.parse(arguments: CommandLine.arguments)
+        if configuration.videoURL == nil {
+            configuration.videoURL = wallpaperLibrary.items().first?.url
+        }
         let manager = WallpaperWindowManager(configuration: configuration)
         let monitor = ScreenTopologyMonitor { [weak manager] in
             manager?.syncWithCurrentScreens()
         }
         let statusBarController = StatusBarController(
+            wallpapers: wallpaperLibrary.items(),
             initialScalingMode: configuration.scalingMode,
+            onSelectWallpaper: { [weak manager] item in
+                manager?.setVideoURL(item.url)
+            },
             onOpenVideo: { [weak manager] in
                 Self.openVideo { url in
                     manager?.setVideoURL(url)
                 }
+            },
+            onImportVideos: { [weak manager, weak wallpaperLibrary, weak statusBarController] in
+                Self.importVideos { urls in
+                    guard let wallpaperLibrary else {
+                        return
+                    }
+                    let items = (try? wallpaperLibrary.importVideos(from: urls)) ?? wallpaperLibrary.items()
+                    statusBarController?.setWallpapers(items)
+                    if let firstItem = items.first {
+                        manager?.setVideoURL(firstItem.url)
+                    }
+                }
+            },
+            onOpenWallpaperFolder: { [weak wallpaperLibrary] in
+                wallpaperLibrary?.openPrimaryDirectory()
             },
             onSetScalingMode: { [weak manager] scalingMode in
                 manager?.setScalingMode(scalingMode)
@@ -32,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowManager = manager
         screenMonitor = monitor
         self.statusBarController = statusBarController
+        self.wallpaperLibrary = wallpaperLibrary
 
         manager.syncWithCurrentScreens()
         monitor.start()
@@ -54,5 +79,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         onSelect(url)
+    }
+
+    private static func importVideos(onSelect: ([URL]) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.movie, .video, .mpeg4Movie, .quickTimeMovie]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+
+        guard panel.runModal() == .OK else {
+            return
+        }
+
+        onSelect(panel.urls)
     }
 }
