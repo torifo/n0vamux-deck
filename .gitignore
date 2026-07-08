@@ -9,3 +9,5 @@ DerivedData/
 *.mp4
 *.mov
 
+dist/
+*.zip
