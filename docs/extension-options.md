@@ -47,6 +47,24 @@ Tradeoffs:
 - heavier runtime surface than `AVPlayerLayer`
 - CSS pixel density can make low-resolution videos look soft on Retina/large displays
 
+## Official N0va Catalog
+
+Best fit for keeping the app useful without hand-uploading wallpaper files.
+
+The China N0va Desktop client still publishes a catalog through:
+
+```text
+https://api-takumi-static.mihoyo.com/cls/backyard/api/
+```
+
+Responses use `cipher_text`. The current personal-product implementation decrypts those responses with the same AES-CBC key/IV used by the official desktop client and then lists MP4-compatible entries. Keep the old N0vaMacConfig mirror as a fallback because the official API can change without notice.
+
+Known limitations:
+
+- the official Windows package also ships USM/Scaleform assets, which AVFoundation does not play directly
+- USM support should be treated as a separate renderer/importer task
+- if this ever becomes distributable software, replace the `/usr/bin/openssl` helper call with an in-process crypto implementation
+
 ## Metal Renderer
 
 Best fit for shader-driven wallpapers, procedural backgrounds, and GPU effects.
@@ -147,6 +165,24 @@ video {
 - `AVPlayerLayer` に比べてランタイムが重い
 - CSS のピクセル密度の関係で、低解像度の動画は Retina や大型ディスプレイでぼやけて見えることがある
 
+## 公式 N0va カタログ
+
+壁紙ファイルを手で用意しなくても使える状態を維持するための取得元です。
+
+中国版 N0va Desktop は、現在も次の API からカタログを配信しています：
+
+```text
+https://api-takumi-static.mihoyo.com/cls/backyard/api/
+```
+
+レスポンスは `cipher_text` で返ります。現在の個人プロダクト向け実装では、公式デスクトップクライアントと同じ AES-CBC の key/iv で復号し、MP4 として再生できる項目だけを表示します。公式 API は予告なく変わる可能性があるため、旧 N0vaMacConfig 互換ミラーはフォールバックとして残します。
+
+既知の制約：
+
+- 公式 Windows パッケージには USM/Scaleform 素材も含まれるが、AVFoundation では直接再生できない
+- USM 対応は、別のレンダラーまたはインポーターとして扱う
+- 配布用アプリにする場合は、`/usr/bin/openssl` 呼び出しをやめて、プロセス内の暗号処理に置き換える
+
 ## Metal レンダラー
 
 シェーダーで描く壁紙、プロシージャルな背景、GPU エフェクトに向いています。
@@ -193,4 +229,3 @@ protocol WallpaperRenderer {
 ```
 
 レンダラーの実装が 2 つ以上になるまでは、この抽象化を先回りして入れないこと。
-

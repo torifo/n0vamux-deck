@@ -3,17 +3,25 @@ import Foundation
 struct RemoteWallpaperItem: Equatable, Sendable {
     let id: String
     let title: String
-    let dataName: String
-    let chunkCount: Int
+    let source: RemoteWallpaperItemSource
+}
+
+enum RemoteWallpaperItemSource: Equatable, Sendable {
+    case legacyMirror(dataName: String, chunkCount: Int)
+    case directVideo(URL)
 }
 
 enum RemoteWallpaperError: Error {
     case invalidMapping
     case invalidResponse
+    case invalidCipherText
 }
 
 final class RemoteWallpaperSource: Sendable {
-    private let baseURL = URL(string: "https://yoshidan.github.io/savedata/")!
+    private let legacyBaseURL = URL(string: "https://yoshidan.github.io/savedata/")!
+    private let officialBaseURL = URL(string: "https://api-takumi-static.mihoyo.com/cls/backyard/api/")!
+    private let officialAppID = "5f17af398d20e6ddc9767e5a"
+    private let officialAPIKey = "o+qx6DjrrHcTGz1p"
     private let session: URLSession
     private let titlesByID: [String: String] = [
         "1641358824371_647": "01 Hu Tao - Ghostlight",
@@ -45,7 +53,30 @@ final class RemoteWallpaperSource: Sendable {
     }
 
     func catalog() async throws -> [RemoteWallpaperItem] {
-        let mappingURL = baseURL.appendingPathComponent("mapping_v2.txt")
+        let officialItems = try? await officialCatalog()
+        let legacyItems = try? await legacyCatalog()
+
+        guard officialItems != nil || legacyItems != nil else {
+            throw RemoteWallpaperError.invalidResponse
+        }
+
+        let officialItems = officialItems ?? []
+        let legacyItems = legacyItems ?? []
+        let officialIDs = Set(officialItems.map(\.id))
+        return officialItems + legacyItems.filter { !officialIDs.contains($0.id) }
+    }
+
+    func download(_ item: RemoteWallpaperItem, to directory: URL) async throws -> URL {
+        switch item.source {
+        case .legacyMirror(let dataName, let chunkCount):
+            return try await downloadLegacy(item, dataName: dataName, chunkCount: chunkCount, to: directory)
+        case .directVideo(let url):
+            return try await downloadDirectVideo(item, from: url, to: directory)
+        }
+    }
+
+    private func legacyCatalog() async throws -> [RemoteWallpaperItem] {
+        let mappingURL = legacyBaseURL.appendingPathComponent("mapping_v2.txt")
         let (data, response) = try await session.data(from: mappingURL)
         try validate(response: response)
 
@@ -68,16 +99,301 @@ final class RemoteWallpaperSource: Sendable {
                 return RemoteWallpaperItem(
                     id: key,
                     title: titlesByID[key] ?? String(format: "%02d N0va Desktop - %@", index + 1, key),
-                    dataName: dataName,
-                    chunkCount: chunkCount
+                    source: .legacyMirror(dataName: dataName, chunkCount: chunkCount)
                 )
             }
     }
 
-    func download(_ item: RemoteWallpaperItem, to directory: URL) async throws -> URL {
+    private func officialCatalog() async throws -> [RemoteWallpaperItem] {
+        let groupKeys = ["game", "defaultGroup", "lumi"]
+        var items: [RemoteWallpaperItem] = []
+
+        for groupKey in groupKeys {
+            for format in 0...3 {
+                var currentPage = 1
+                while currentPage <= 20 {
+                    guard let data = try? await requestOfficialGroupVideos(
+                        groupKey: groupKey,
+                        format: format,
+                        page: currentPage
+                    ) else {
+                        break
+                    }
+
+                    let groupItems = officialItems(from: data, groupKey: groupKey)
+                    items.append(contentsOf: groupItems)
+
+                    let totalPage = totalPageCount(from: data) ?? currentPage
+                    if groupItems.isEmpty || currentPage >= totalPage {
+                        break
+                    }
+                    currentPage += 1
+                }
+            }
+        }
+
+        var seen: Set<String> = []
+        return items.filter { item in
+            guard !seen.contains(item.id) else {
+                return false
+            }
+            seen.insert(item.id)
+            return true
+        }
+    }
+
+    private func requestOfficialGroupVideos(groupKey: String, format: Int, page: Int) async throws -> Any {
+        var components = URLComponents(
+            url: officialBaseURL.appendingPathComponent("listGroupVideos"),
+            resolvingAgainstBaseURL: false
+        )
+        components?.queryItems = [
+            URLQueryItem(name: "app_id", value: officialAppID),
+            URLQueryItem(name: "key", value: groupKey),
+            URLQueryItem(name: "group_video_version", value: "0"),
+            URLQueryItem(name: "format", value: String(format)),
+            URLQueryItem(name: "current_page", value: String(page)),
+            URLQueryItem(name: "page_size", value: "100")
+        ]
+
+        guard let url = components?.url else {
+            throw RemoteWallpaperError.invalidResponse
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("N0vaDesktop/2.2.1.4", forHTTPHeaderField: "User-Agent")
+
+        let (responseData, response) = try await session.data(for: request)
+        try validate(response: response)
+
+        guard
+            let root = try JSONSerialization.jsonObject(with: responseData) as? [String: Any],
+            let data = root["data"] as? [String: Any]
+        else {
+            throw RemoteWallpaperError.invalidResponse
+        }
+
+        if let cipherText = data["cipher_text"] as? String {
+            let decryptedData = try decryptOfficialCipherText(cipherText)
+            return try JSONSerialization.jsonObject(with: decryptedData)
+        }
+
+        return data
+    }
+
+    private func officialItems(from object: Any, groupKey: String) -> [RemoteWallpaperItem] {
+        let candidates = collectDictionaries(from: object)
+        return candidates.compactMap { dictionary in
+            guard let videoURL = bestOfficialVideoURL(in: dictionary) else {
+                return nil
+            }
+
+            let id = [
+                "official",
+                groupKey,
+                stringValue(for: "id", in: dictionary),
+                stringValue(for: "vid", in: dictionary),
+                videoURL.absoluteString
+            ]
+                .compactMap { $0 }
+                .joined(separator: ":")
+
+            return RemoteWallpaperItem(
+                id: id,
+                title: officialTitle(for: dictionary, groupKey: groupKey),
+                source: .directVideo(videoURL)
+            )
+        }
+    }
+
+    private func totalPageCount(from object: Any) -> Int? {
+        guard let dictionary = object as? [String: Any] else {
+            return nil
+        }
+
+        if let value = intValue(for: "total_page", in: dictionary) {
+            return value
+        }
+
+        for value in dictionary.values {
+            if let totalPage = totalPageCount(from: value) {
+                return totalPage
+            }
+        }
+
+        return nil
+    }
+
+    private func collectDictionaries(from object: Any) -> [[String: Any]] {
+        if let dictionary = object as? [String: Any] {
+            var dictionaries = [dictionary]
+            for value in dictionary.values {
+                dictionaries.append(contentsOf: collectDictionaries(from: value))
+            }
+            return dictionaries
+        }
+
+        if let array = object as? [Any] {
+            return array.flatMap(collectDictionaries)
+        }
+
+        return []
+    }
+
+    private func bestOfficialVideoURL(in dictionary: [String: Any]) -> URL? {
+        let preferredKeys = ["video", "url", "preview_video"]
+        for key in preferredKeys {
+            if
+                let value = dictionary[key] as? String,
+                let url = URL(string: value),
+                isPlayableVideoURL(url)
+            {
+                return url
+            }
+        }
+
+        let videoArrays = ["mp4_videos", "sharpness_videos", "preview_videos"]
+        for key in videoArrays {
+            guard let array = dictionary[key] as? [Any] else {
+                continue
+            }
+
+            for entry in array {
+                if
+                    let nested = entry as? [String: Any],
+                    let url = bestOfficialVideoURL(in: nested)
+                {
+                    return url
+                }
+
+                if
+                    let value = entry as? String,
+                    let url = URL(string: value),
+                    isPlayableVideoURL(url)
+                {
+                    return url
+                }
+            }
+        }
+
+        return nil
+    }
+
+    private func intValue(for key: String, in dictionary: [String: Any]) -> Int? {
+        if let value = dictionary[key] as? Int {
+            return value
+        }
+
+        if let value = dictionary[key] as? String {
+            return Int(value)
+        }
+
+        return nil
+    }
+
+    private func isPlayableVideoURL(_ url: URL) -> Bool {
+        let path = url.path.lowercased()
+        return path.hasSuffix(".mp4") || path.hasSuffix(".mov") || path.hasSuffix(".m4v")
+    }
+
+    private func officialTitle(for dictionary: [String: Any], groupKey: String) -> String {
+        if let title = localizedName(from: dictionary["lang_name"]) {
+            return "CN \(groupKey) - \(title)"
+        }
+
+        for key in ["name", "title", "desc", "vid", "id"] {
+            if let value = stringValue(for: key, in: dictionary), !value.isEmpty {
+                return "CN \(groupKey) - \(value)"
+            }
+        }
+
+        return "CN \(groupKey) - Official Wallpaper"
+    }
+
+    private func localizedName(from value: Any?) -> String? {
+        guard let entries = value as? [[String: Any]] else {
+            return nil
+        }
+
+        let preferredLanguages = ["EN-US", "JA-JP", "ZH-CN"]
+        for language in preferredLanguages {
+            if
+                let entry = entries.first(where: { ($0["lang"] as? String)?.uppercased() == language }),
+                let name = entry["name"] as? String
+            {
+                return name
+            }
+        }
+
+        return entries.compactMap { $0["name"] as? String }.first
+    }
+
+    private func stringValue(for key: String, in dictionary: [String: Any]) -> String? {
+        if let value = dictionary[key] as? String {
+            return value
+        }
+
+        if let value = dictionary[key] as? CustomStringConvertible {
+            return value.description
+        }
+
+        return nil
+    }
+
+    private func decryptOfficialCipherText(_ cipherText: String) throws -> Data {
+        guard let encryptedData = Data(base64Encoded: cipherText) else {
+            throw RemoteWallpaperError.invalidCipherText
+        }
+
+        let temporaryDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("N0vaMuxOfficialAPI", isDirectory: true)
+        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+
+        let inputURL = temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let outputURL = temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            try? FileManager.default.removeItem(at: inputURL)
+            try? FileManager.default.removeItem(at: outputURL)
+        }
+
+        try encryptedData.write(to: inputURL)
+
+        let keyHex = officialAPIKey.data(using: .utf8)?.map { String(format: "%02x", $0) }.joined() ?? ""
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+        process.arguments = [
+            "enc",
+            "-d",
+            "-aes-128-cbc",
+            "-K",
+            keyHex,
+            "-iv",
+            keyHex,
+            "-in",
+            inputURL.path,
+            "-out",
+            outputURL.path
+        ]
+
+        try process.run()
+        process.waitUntilExit()
+
+        guard process.terminationStatus == 0 else {
+            throw RemoteWallpaperError.invalidCipherText
+        }
+
+        return try Data(contentsOf: outputURL)
+    }
+
+    private func downloadLegacy(
+        _ item: RemoteWallpaperItem,
+        dataName: String,
+        chunkCount: Int,
+        to directory: URL
+    ) async throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let destinationURL = directory.appendingPathComponent("\(item.title).mp4")
+        let destinationURL = directory.appendingPathComponent("\(safeFilename(item.title)).mp4")
         let temporaryURL = destinationURL.appendingPathExtension("download")
 
         if FileManager.default.fileExists(atPath: destinationURL.path) {
@@ -92,14 +408,14 @@ final class RemoteWallpaperSource: Sendable {
         let output = try FileHandle(forWritingTo: temporaryURL)
 
         do {
-            if item.chunkCount > 0 {
-                for index in 1...item.chunkCount {
-                    let chunkURL = baseURL.appendingPathComponent("game/\(item.dataName).ndf_chunk\(index)")
+            if chunkCount > 0 {
+                for index in 1...chunkCount {
+                    let chunkURL = legacyBaseURL.appendingPathComponent("game/\(dataName).ndf_chunk\(index)")
                     let data = try await downloadData(from: chunkURL)
                     try output.write(contentsOf: index == 1 ? data.dropFirst(2) : data)
                 }
             } else {
-                let url = baseURL.appendingPathComponent("game/\(item.dataName).ndf")
+                let url = legacyBaseURL.appendingPathComponent("game/\(dataName).ndf")
                 let data = try await downloadData(from: url)
                 try output.write(contentsOf: data.dropFirst(2))
             }
@@ -112,6 +428,37 @@ final class RemoteWallpaperSource: Sendable {
             try? FileManager.default.removeItem(at: temporaryURL)
             throw error
         }
+    }
+
+    private func downloadDirectVideo(_ item: RemoteWallpaperItem, from url: URL, to directory: URL) async throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let extensionName = url.pathExtension.isEmpty ? "mp4" : url.pathExtension
+        let destinationURL = directory.appendingPathComponent("\(safeFilename(item.title)).\(extensionName)")
+        let temporaryURL = destinationURL.appendingPathExtension("download")
+
+        if FileManager.default.fileExists(atPath: destinationURL.path) {
+            return destinationURL
+        }
+
+        if FileManager.default.fileExists(atPath: temporaryURL.path) {
+            try FileManager.default.removeItem(at: temporaryURL)
+        }
+
+        let (downloadedURL, response) = try await session.download(from: url)
+        try validate(response: response)
+        try FileManager.default.moveItem(at: downloadedURL, to: temporaryURL)
+        try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
+        return destinationURL
+    }
+
+    private func safeFilename(_ title: String) -> String {
+        let invalidCharacters = CharacterSet(charactersIn: "/\\:?%*|\"<>")
+        let cleaned = title
+            .components(separatedBy: invalidCharacters)
+            .joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "N0va Wallpaper" : cleaned
     }
 
     private func downloadData(from url: URL) async throws -> Data {

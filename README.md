@@ -45,9 +45,9 @@ Runtime controls are available from the `N0vaMux` menu bar item:
 
 ## Wallpaper Library
 
-N0vaMux loads the default N0va Desktop wallpaper catalog from the same source used by the original N0vaMacConfig app. Use `Wallpapers` from the menu bar to download and select one of those wallpapers without preparing a local video first.
+N0vaMux first tries the official China N0va Desktop catalog, then falls back to the older N0vaMacConfig-compatible mirror. Use `Wallpapers` from the menu bar to download and select supported MP4 wallpapers without preparing a local video first.
 
-The `Wallpapers` menu shows N0va Desktop defaults first, then local videos. Downloaded and user-imported videos are stored locally:
+The official source includes some non-MP4 assets used by the Windows client, such as USM packages. The current AVFoundation renderer only lists playable video URLs for now. Downloaded and user-imported videos are stored locally:
 
 ```text
 ~/Movies/N0vaMux Deck
