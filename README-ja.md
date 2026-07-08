@@ -35,10 +35,30 @@ cd n0vamux-deck
 
 実行中の基本操作は、メニューバーの `N0vaMux` から行えます：
 
+- Wallpapers
 - Open Video...
+- Import Videos...
+- Open Wallpaper Folder
 - Scaling: Fill / Fit / Stretch
 - Resync Displays
 - Quit N0vaMux
+
+## 壁紙ライブラリ
+
+N0vaMux は、次の場所にある動画を選択可能な壁紙として読み込みます：
+
+```text
+~/Movies/N0vaMux Deck
+~/Library/Application Support/N0vaMux Deck/Wallpapers
+```
+
+メニューバーの `Import Videos...` から動画を取り込むか、`~/Movies/N0vaMux Deck` に `.mp4`、`.mov`、`.m4v` ファイルを置いてください。
+
+元の `N0vaMac-main.zip` が手元にある場合は、同梱サンプル動画を次のコマンドで取り込めます：
+
+```sh
+./scripts/import-n0vamac-samples.sh ~/Downloads/N0vaMac-main.zip
+```
 
 ## 設計ドキュメント
 

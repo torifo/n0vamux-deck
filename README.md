@@ -35,10 +35,30 @@ cd n0vamux-deck
 
 Runtime controls are available from the `N0vaMux` menu bar item:
 
+- Wallpapers
 - Open Video...
+- Import Videos...
+- Open Wallpaper Folder
 - Scaling: Fill / Fit / Stretch
 - Resync Displays
 - Quit N0vaMux
+
+## Wallpaper Library
+
+N0vaMux reads selectable wallpapers from:
+
+```text
+~/Movies/N0vaMux Deck
+~/Library/Application Support/N0vaMux Deck/Wallpapers
+```
+
+Use `Import Videos...` from the menu bar to copy videos into the library, or place `.mp4`, `.mov`, or `.m4v` files in `~/Movies/N0vaMux Deck`.
+
+If you have the original `N0vaMac-main.zip`, import its bundled sample videos with:
+
+```sh
+./scripts/import-n0vamac-samples.sh ~/Downloads/N0vaMac-main.zip
+```
 
 ## Design
 
