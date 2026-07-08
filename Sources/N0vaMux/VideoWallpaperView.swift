@@ -5,14 +5,15 @@ import AVFoundation
 final class VideoWallpaperView: NSView {
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
+    private var playerLooper: AVPlayerLooper?
 
-    init(videoURL: URL?) {
+    init(configuration: WallpaperConfiguration) {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
 
-        if let videoURL {
-            configurePlayer(videoURL: videoURL)
+        if let videoURL = configuration.videoURL {
+            configurePlayer(videoURL: videoURL, scalingMode: configuration.scalingMode)
         } else {
             configurePlaceholder()
         }
@@ -28,25 +29,18 @@ final class VideoWallpaperView: NSView {
         playerLayer?.frame = bounds
     }
 
-    private func configurePlayer(videoURL: URL) {
-        let player = AVPlayer(url: videoURL)
+    private func configurePlayer(videoURL: URL, scalingMode: WallpaperScalingMode) {
+        let item = AVPlayerItem(url: videoURL)
+        let player = AVQueuePlayer(playerItem: item)
         player.isMuted = true
 
         let playerLayer = AVPlayerLayer(player: player)
-        playerLayer.videoGravity = .resizeAspectFill
+        playerLayer.videoGravity = scalingMode.videoGravity
         layer?.addSublayer(playerLayer)
-
-        NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: player.currentItem,
-            queue: .main
-        ) { [weak player] _ in
-            player?.seek(to: .zero)
-            player?.play()
-        }
 
         self.player = player
         self.playerLayer = playerLayer
+        playerLooper = AVPlayerLooper(player: player, templateItem: item)
         player.play()
     }
 

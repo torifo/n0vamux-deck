@@ -2,20 +2,24 @@ import AppKit
 
 @MainActor
 final class WallpaperWindowManager {
-    private let videoURL: URL?
+    private var configuration: WallpaperConfiguration
     private var controllersByScreenNumber: [NSNumber: WallpaperWindowController] = [:]
 
-    init(videoURL: URL?) {
-        self.videoURL = videoURL
+    init(configuration: WallpaperConfiguration) {
+        self.configuration = configuration
     }
 
-    func syncWithCurrentScreens() {
+    func syncWithCurrentScreens(rebuild: Bool = false) {
+        if rebuild {
+            closeAll()
+        }
+
         let screens = NSScreen.screens
         let activeScreenNumbers = Set(screens.compactMap(Self.screenNumber(for:)))
+        let staleScreenNumbers = controllersByScreenNumber.keys.filter { !activeScreenNumbers.contains($0) }
 
-        for (screenNumber, controller) in controllersByScreenNumber where !activeScreenNumbers.contains(screenNumber) {
-            controller.close()
-            controllersByScreenNumber.removeValue(forKey: screenNumber)
+        for screenNumber in staleScreenNumbers {
+            controllersByScreenNumber.removeValue(forKey: screenNumber)?.close()
         }
 
         for screen in screens {
@@ -27,16 +31,31 @@ final class WallpaperWindowManager {
                 controller.updateFrame(screen.frame)
                 controller.show()
             } else {
-                let controller = WallpaperWindowController(screen: screen, videoURL: videoURL)
+                let controller = WallpaperWindowController(screen: screen, configuration: configuration)
                 controllersByScreenNumber[screenNumber] = controller
                 controller.show()
             }
         }
     }
 
+    func setVideoURL(_ videoURL: URL?) {
+        configuration.videoURL = videoURL
+        rebuildAll()
+    }
+
+    func setScalingMode(_ scalingMode: WallpaperScalingMode) {
+        configuration.scalingMode = scalingMode
+        rebuildAll()
+    }
+
     func closeAll() {
         controllersByScreenNumber.values.forEach { $0.close() }
         controllersByScreenNumber.removeAll()
+    }
+
+    private func rebuildAll() {
+        closeAll()
+        syncWithCurrentScreens()
     }
 
     private static func screenNumber(for screen: NSScreen) -> NSNumber? {

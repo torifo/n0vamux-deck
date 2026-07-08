@@ -6,7 +6,7 @@ final class WallpaperWindowController {
     let screenNumber: NSNumber
     private let window: NSWindow
 
-    init(screen: NSScreen, videoURL: URL?) {
+    init(screen: NSScreen, configuration: WallpaperConfiguration) {
         screenNumber = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber ?? -1
 
         window = NSWindow(
@@ -18,7 +18,7 @@ final class WallpaperWindowController {
         )
 
         configureWindow()
-        window.contentView = VideoWallpaperView(videoURL: videoURL)
+        window.contentView = VideoWallpaperView(configuration: configuration)
         updateFrame(screen.frame)
     }
 
