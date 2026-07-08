@@ -35,6 +35,7 @@ cd n0vamux-deck
 
 実行中の基本操作は、メニューバーの `N0vaMux` から行えます：
 
+- N0va Desktop Wallpapers
 - Wallpapers
 - Open Video...
 - Import Videos...
@@ -45,16 +46,16 @@ cd n0vamux-deck
 
 ## 壁紙ライブラリ
 
-N0vaMux は、次の場所にある動画を選択可能な壁紙として読み込みます：
+N0vaMux は、元の N0vaMacConfig と同じ取得元から N0va Desktop のデフォルト壁紙カタログを読み込みます。メニューバーの `N0va Desktop Wallpapers` から、ローカル動画を事前に用意せずに壁紙をダウンロードして選択できます。
+
+ダウンロード済み、またはユーザーが取り込んだ動画はローカルに保存され、`Wallpapers` に表示されます：
 
 ```text
 ~/Movies/N0vaMux Deck
 ~/Library/Application Support/N0vaMux Deck/Wallpapers
 ```
 
-メニューバーの `Import Videos...` から動画を取り込むか、`~/Movies/N0vaMux Deck` に `.mp4`、`.mov`、`.m4v` ファイルを置いてください。
-
-元の `N0vaMac-main.zip` が手元にある場合は、同梱サンプル動画を次のコマンドで取り込めます：
+個人用の `.mp4`、`.mov`、`.m4v` ファイルを使いたい場合は、引き続き `Import Videos...` から取り込めます。元の `N0vaMac-main.zip` が手元にある場合は、同梱サンプル動画も次のコマンドで取り込めます：
 
 ```sh
 ./scripts/import-n0vamac-samples.sh ~/Downloads/N0vaMac-main.zip
