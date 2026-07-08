@@ -21,6 +21,18 @@ swift run n0vamux -- [--fill|--fit|--stretch] /path/to/video.mp4
 
 動画のパスを指定せずに起動すると、プレースホルダーの壁紙ウィンドウが表示され、動画がなくてもディスプレイへの配置を確認できます。
 
+## clone からインストール
+
+```sh
+git clone https://github.com/torifo/n0vamux-deck.git
+cd n0vamux-deck
+./scripts/build-app.sh
+./scripts/install-app.sh
+```
+
+`build-app.sh` は `dist/N0vaMux Deck.app` を作成します。`install-app.sh` はデフォルトで `$HOME/Applications` にインストールします。システム全体へ入れたい場合だけ、意図的に `INSTALL_DIR=/Applications` を指定してください。
+
+
 実行中の基本操作は、メニューバーの `N0vaMux` から行えます：
 
 - Open Video...

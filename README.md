@@ -21,6 +21,18 @@ swift run n0vamux -- [--fill|--fit|--stretch] /path/to/video.mp4
 
 If no video path is passed, the app opens placeholder wallpaper windows so display placement can be inspected without media.
 
+## Install from a Clone
+
+```sh
+git clone https://github.com/torifo/n0vamux-deck.git
+cd n0vamux-deck
+./scripts/build-app.sh
+./scripts/install-app.sh
+```
+
+`build-app.sh` creates `dist/N0vaMux Deck.app`. `install-app.sh` installs it to `$HOME/Applications` by default. Set `INSTALL_DIR=/Applications` if you intentionally want a system-wide install.
+
+
 Runtime controls are available from the `N0vaMux` menu bar item:
 
 - Open Video...
