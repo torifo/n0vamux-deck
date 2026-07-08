@@ -56,6 +56,10 @@ final class WallpaperLibrary {
         return items()
     }
 
+    func remoteDownloadDirectory() -> URL {
+        primaryDirectory
+    }
+
     func openPrimaryDirectory() {
         ensureDirectoriesExist()
         NSWorkspace.shared.open(primaryDirectory)

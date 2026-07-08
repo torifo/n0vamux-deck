@@ -4,19 +4,24 @@ import AppKit
 final class StatusBarController {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let onSelectWallpaper: (WallpaperItem) -> Void
+    private let onSelectRemoteWallpaper: (RemoteWallpaperItem) -> Void
     private let onOpenVideo: () -> Void
     private let onImportVideos: () -> Void
     private let onOpenWallpaperFolder: () -> Void
     private let onSetScalingMode: (WallpaperScalingMode) -> Void
     private let onResync: () -> Void
     private let wallpapersMenu = NSMenu(title: "Wallpapers")
+    private let remoteWallpapersMenu = NSMenu(title: "N0va Desktop Wallpapers")
+    private var remoteWallpapersByID: [String: RemoteWallpaperItem] = [:]
     private var scalingItems: [WallpaperScalingMode: NSMenuItem] = [:]
     private var currentScalingMode: WallpaperScalingMode
 
     init(
         wallpapers: [WallpaperItem],
+        remoteWallpapers: [RemoteWallpaperItem],
         initialScalingMode: WallpaperScalingMode,
         onSelectWallpaper: @escaping (WallpaperItem) -> Void,
+        onSelectRemoteWallpaper: @escaping (RemoteWallpaperItem) -> Void,
         onOpenVideo: @escaping () -> Void,
         onImportVideos: @escaping () -> Void,
         onOpenWallpaperFolder: @escaping () -> Void,
@@ -25,23 +30,47 @@ final class StatusBarController {
     ) {
         currentScalingMode = initialScalingMode
         self.onSelectWallpaper = onSelectWallpaper
+        self.onSelectRemoteWallpaper = onSelectRemoteWallpaper
         self.onOpenVideo = onOpenVideo
         self.onImportVideos = onImportVideos
         self.onOpenWallpaperFolder = onOpenWallpaperFolder
         self.onSetScalingMode = onSetScalingMode
         self.onResync = onResync
-        configure(wallpapers: wallpapers)
+        configure(wallpapers: wallpapers, remoteWallpapers: remoteWallpapers)
     }
 
     func setWallpapers(_ wallpapers: [WallpaperItem]) {
         rebuildWallpapersMenu(wallpapers: wallpapers)
     }
 
-    private func configure(wallpapers: [WallpaperItem]) {
+    func setRemoteWallpapers(_ wallpapers: [RemoteWallpaperItem]) {
+        rebuildRemoteWallpapersMenu(wallpapers: wallpapers)
+    }
+
+    func setRemoteDownloadState(title: String) {
+        replaceRemoteStatusItem(title: "Downloading \(title)...")
+    }
+
+    func clearRemoteDownloadState() {
+        rebuildRemoteWallpapersMenu(wallpapers: Array(remoteWallpapersByID.values).sorted { $0.title < $1.title })
+    }
+
+    func setRemoteDownloadError(title: String) {
+        replaceRemoteStatusItem(title: "Download failed: \(title)")
+    }
+
+    func setRemoteCatalogError() {
+        replaceRemoteStatusItem(title: "Failed to load default wallpapers")
+    }
+
+    private func configure(wallpapers: [WallpaperItem], remoteWallpapers: [RemoteWallpaperItem]) {
         item.button?.title = "N0vaMux"
         item.button?.toolTip = "N0vaMux Deck"
 
         let menu = NSMenu()
+        let remoteWallpapersItem = NSMenuItem(title: "N0va Desktop Wallpapers", action: nil, keyEquivalent: "")
+        remoteWallpapersItem.submenu = remoteWallpapersMenu
+        menu.addItem(remoteWallpapersItem)
         let wallpapersItem = NSMenuItem(title: "Wallpapers", action: nil, keyEquivalent: "")
         wallpapersItem.submenu = wallpapersMenu
         menu.addItem(wallpapersItem)
@@ -59,6 +88,7 @@ final class StatusBarController {
 
         self.item.menu = menu
         rebuildWallpapersMenu(wallpapers: wallpapers)
+        rebuildRemoteWallpapersMenu(wallpapers: remoteWallpapers)
         updateScalingState()
     }
 
@@ -78,6 +108,32 @@ final class StatusBarController {
             item.target = self
             wallpapersMenu.addItem(item)
         }
+    }
+
+    private func rebuildRemoteWallpapersMenu(wallpapers: [RemoteWallpaperItem]) {
+        remoteWallpapersMenu.removeAllItems()
+        remoteWallpapersByID = Dictionary(uniqueKeysWithValues: wallpapers.map { ($0.id, $0) })
+
+        guard !wallpapers.isEmpty else {
+            let emptyItem = NSMenuItem(title: "Loading default wallpapers...", action: nil, keyEquivalent: "")
+            emptyItem.isEnabled = false
+            remoteWallpapersMenu.addItem(emptyItem)
+            return
+        }
+
+        for wallpaper in wallpapers {
+            let item = NSMenuItem(title: wallpaper.title, action: #selector(selectRemoteWallpaper(_:)), keyEquivalent: "")
+            item.representedObject = wallpaper.id
+            item.target = self
+            remoteWallpapersMenu.addItem(item)
+        }
+    }
+
+    private func replaceRemoteStatusItem(title: String) {
+        remoteWallpapersMenu.removeAllItems()
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.isEnabled = false
+        remoteWallpapersMenu.addItem(item)
     }
 
     private func scalingMenuItem() -> NSMenuItem {
@@ -103,6 +159,17 @@ final class StatusBarController {
 
         let url = URL(fileURLWithPath: path)
         onSelectWallpaper(WallpaperItem(title: url.deletingPathExtension().lastPathComponent, url: url))
+    }
+
+    @objc private func selectRemoteWallpaper(_ sender: NSMenuItem) {
+        guard
+            let id = sender.representedObject as? String,
+            let wallpaper = remoteWallpapersByID[id]
+        else {
+            return
+        }
+
+        onSelectRemoteWallpaper(wallpaper)
     }
 
     @objc private func openVideo() {

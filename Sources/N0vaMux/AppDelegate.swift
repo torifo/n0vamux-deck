@@ -6,11 +6,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var screenMonitor: ScreenTopologyMonitor?
     private var statusBarController: StatusBarController?
     private var wallpaperLibrary: WallpaperLibrary?
+    private var remoteWallpaperSource: RemoteWallpaperSource?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
         let wallpaperLibrary = WallpaperLibrary()
+        let remoteWallpaperSource = RemoteWallpaperSource()
         var configuration = AppConfiguration.parse(arguments: CommandLine.arguments)
         if configuration.videoURL == nil {
             configuration.videoURL = wallpaperLibrary.items().first?.url
@@ -21,9 +23,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let statusBarController = StatusBarController(
             wallpapers: wallpaperLibrary.items(),
+            remoteWallpapers: [],
             initialScalingMode: configuration.scalingMode,
             onSelectWallpaper: { [weak manager] item in
                 manager?.setVideoURL(item.url)
+            },
+            onSelectRemoteWallpaper: { [weak manager, weak wallpaperLibrary, weak remoteWallpaperSource, weak statusBarController] item in
+                statusBarController?.setRemoteDownloadState(title: item.title)
+                Task { @MainActor in
+                    guard let wallpaperLibrary, let remoteWallpaperSource else {
+                        return
+                    }
+                    do {
+                        let url = try await remoteWallpaperSource.download(item, to: wallpaperLibrary.remoteDownloadDirectory())
+                        manager?.setVideoURL(url)
+                        statusBarController?.setWallpapers(wallpaperLibrary.items())
+                        statusBarController?.clearRemoteDownloadState()
+                    } catch {
+                        statusBarController?.setRemoteDownloadError(title: item.title)
+                    }
+                }
             },
             onOpenVideo: { [weak manager] in
                 Self.openVideo { url in
@@ -57,9 +76,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         screenMonitor = monitor
         self.statusBarController = statusBarController
         self.wallpaperLibrary = wallpaperLibrary
+        self.remoteWallpaperSource = remoteWallpaperSource
 
         manager.syncWithCurrentScreens()
         monitor.start()
+
+        Task { @MainActor [weak remoteWallpaperSource, weak statusBarController] in
+            do {
+                let items = try await remoteWallpaperSource?.catalog() ?? []
+                statusBarController?.setRemoteWallpapers(items)
+            } catch {
+                statusBarController?.setRemoteCatalogError()
+            }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
