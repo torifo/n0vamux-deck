@@ -35,8 +35,7 @@ cd n0vamux-deck
 
 実行中の基本操作は、メニューバーの `N0vaMux` から行えます：
 
-- N0va Desktop Wallpapers
-- Wallpapers
+- Wallpapers：N0va Desktop のデフォルト壁紙とローカル動画
 - Open Video...
 - Import Videos...
 - Open Wallpaper Folder
@@ -46,9 +45,9 @@ cd n0vamux-deck
 
 ## 壁紙ライブラリ
 
-N0vaMux は、元の N0vaMacConfig と同じ取得元から N0va Desktop のデフォルト壁紙カタログを読み込みます。メニューバーの `N0va Desktop Wallpapers` から、ローカル動画を事前に用意せずに壁紙をダウンロードして選択できます。
+N0vaMux は、元の N0vaMacConfig と同じ取得元から N0va Desktop のデフォルト壁紙カタログを読み込みます。メニューバーの `Wallpapers` から、ローカル動画を事前に用意せずに壁紙をダウンロードして選択できます。
 
-ダウンロード済み、またはユーザーが取り込んだ動画はローカルに保存され、`Wallpapers` に表示されます：
+`Wallpapers` には N0va Desktop のデフォルト壁紙が先に並び、その下にローカル動画が表示されます。ダウンロード済み、またはユーザーが取り込んだ動画はローカルに保存されます：
 
 ```text
 ~/Movies/N0vaMux Deck

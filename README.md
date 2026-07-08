@@ -35,8 +35,7 @@ cd n0vamux-deck
 
 Runtime controls are available from the `N0vaMux` menu bar item:
 
-- N0va Desktop Wallpapers
-- Wallpapers
+- Wallpapers: N0va Desktop defaults and local videos
 - Open Video...
 - Import Videos...
 - Open Wallpaper Folder
@@ -46,9 +45,9 @@ Runtime controls are available from the `N0vaMux` menu bar item:
 
 ## Wallpaper Library
 
-N0vaMux loads the default N0va Desktop wallpaper catalog from the same source used by the original N0vaMacConfig app. Use `N0va Desktop Wallpapers` from the menu bar to download and select one of those wallpapers without preparing a local video first.
+N0vaMux loads the default N0va Desktop wallpaper catalog from the same source used by the original N0vaMacConfig app. Use `Wallpapers` from the menu bar to download and select one of those wallpapers without preparing a local video first.
 
-Downloaded and user-imported videos are stored locally and then shown under `Wallpapers`:
+The `Wallpapers` menu shows N0va Desktop defaults first, then local videos. Downloaded and user-imported videos are stored locally:
 
 ```text
 ~/Movies/N0vaMux Deck

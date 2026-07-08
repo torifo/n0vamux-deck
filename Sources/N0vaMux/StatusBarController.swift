@@ -11,8 +11,10 @@ final class StatusBarController {
     private let onSetScalingMode: (WallpaperScalingMode) -> Void
     private let onResync: () -> Void
     private let wallpapersMenu = NSMenu(title: "Wallpapers")
-    private let remoteWallpapersMenu = NSMenu(title: "N0va Desktop Wallpapers")
     private var remoteWallpapersByID: [String: RemoteWallpaperItem] = [:]
+    private var localWallpapers: [WallpaperItem] = []
+    private var remoteWallpapers: [RemoteWallpaperItem] = []
+    private var remoteStatusTitle: String?
     private var scalingItems: [WallpaperScalingMode: NSMenuItem] = [:]
     private var currentScalingMode: WallpaperScalingMode
 
@@ -40,27 +42,34 @@ final class StatusBarController {
     }
 
     func setWallpapers(_ wallpapers: [WallpaperItem]) {
-        rebuildWallpapersMenu(wallpapers: wallpapers)
+        localWallpapers = wallpapers
+        rebuildWallpapersMenu()
     }
 
     func setRemoteWallpapers(_ wallpapers: [RemoteWallpaperItem]) {
-        rebuildRemoteWallpapersMenu(wallpapers: wallpapers)
+        remoteWallpapers = wallpapers
+        remoteStatusTitle = nil
+        rebuildWallpapersMenu()
     }
 
     func setRemoteDownloadState(title: String) {
-        replaceRemoteStatusItem(title: "Downloading \(title)...")
+        remoteStatusTitle = "Downloading \(title)..."
+        rebuildWallpapersMenu()
     }
 
     func clearRemoteDownloadState() {
-        rebuildRemoteWallpapersMenu(wallpapers: Array(remoteWallpapersByID.values).sorted { $0.title < $1.title })
+        remoteStatusTitle = nil
+        rebuildWallpapersMenu()
     }
 
     func setRemoteDownloadError(title: String) {
-        replaceRemoteStatusItem(title: "Download failed: \(title)")
+        remoteStatusTitle = "Download failed: \(title)"
+        rebuildWallpapersMenu()
     }
 
     func setRemoteCatalogError() {
-        replaceRemoteStatusItem(title: "Failed to load default wallpapers")
+        remoteStatusTitle = "Failed to load N0va Desktop wallpapers"
+        rebuildWallpapersMenu()
     }
 
     private func configure(wallpapers: [WallpaperItem], remoteWallpapers: [RemoteWallpaperItem]) {
@@ -68,9 +77,6 @@ final class StatusBarController {
         item.button?.toolTip = "N0vaMux Deck"
 
         let menu = NSMenu()
-        let remoteWallpapersItem = NSMenuItem(title: "N0va Desktop Wallpapers", action: nil, keyEquivalent: "")
-        remoteWallpapersItem.submenu = remoteWallpapersMenu
-        menu.addItem(remoteWallpapersItem)
         let wallpapersItem = NSMenuItem(title: "Wallpapers", action: nil, keyEquivalent: "")
         wallpapersItem.submenu = wallpapersMenu
         menu.addItem(wallpapersItem)
@@ -87,53 +93,49 @@ final class StatusBarController {
         }
 
         self.item.menu = menu
-        rebuildWallpapersMenu(wallpapers: wallpapers)
-        rebuildRemoteWallpapersMenu(wallpapers: remoteWallpapers)
+        localWallpapers = wallpapers
+        self.remoteWallpapers = remoteWallpapers
+        rebuildWallpapersMenu()
         updateScalingState()
     }
 
-    private func rebuildWallpapersMenu(wallpapers: [WallpaperItem]) {
+    private func rebuildWallpapersMenu() {
         wallpapersMenu.removeAllItems()
+        remoteWallpapersByID = Dictionary(uniqueKeysWithValues: remoteWallpapers.map { ($0.id, $0) })
 
-        guard !wallpapers.isEmpty else {
-            let emptyItem = NSMenuItem(title: "No wallpapers found", action: nil, keyEquivalent: "")
-            emptyItem.isEnabled = false
-            wallpapersMenu.addItem(emptyItem)
-            return
+        if let remoteStatusTitle {
+            addDisabledItem(title: remoteStatusTitle, to: wallpapersMenu)
+            wallpapersMenu.addItem(.separator())
         }
 
-        for wallpaper in wallpapers {
-            let item = NSMenuItem(title: wallpaper.title, action: #selector(selectWallpaper(_:)), keyEquivalent: "")
-            item.representedObject = wallpaper.url.path
-            item.target = self
-            wallpapersMenu.addItem(item)
-        }
-    }
-
-    private func rebuildRemoteWallpapersMenu(wallpapers: [RemoteWallpaperItem]) {
-        remoteWallpapersMenu.removeAllItems()
-        remoteWallpapersByID = Dictionary(uniqueKeysWithValues: wallpapers.map { ($0.id, $0) })
-
-        guard !wallpapers.isEmpty else {
-            let emptyItem = NSMenuItem(title: "Loading default wallpapers...", action: nil, keyEquivalent: "")
-            emptyItem.isEnabled = false
-            remoteWallpapersMenu.addItem(emptyItem)
-            return
+        if remoteWallpapers.isEmpty {
+            addDisabledItem(title: "Loading N0va Desktop wallpapers...", to: wallpapersMenu)
+        } else {
+            addDisabledItem(title: "N0va Desktop Wallpapers", to: wallpapersMenu)
+            for wallpaper in remoteWallpapers {
+                let item = NSMenuItem(title: wallpaper.title, action: #selector(selectRemoteWallpaper(_:)), keyEquivalent: "")
+                item.representedObject = wallpaper.id
+                item.target = self
+                wallpapersMenu.addItem(item)
+            }
         }
 
-        for wallpaper in wallpapers {
-            let item = NSMenuItem(title: wallpaper.title, action: #selector(selectRemoteWallpaper(_:)), keyEquivalent: "")
-            item.representedObject = wallpaper.id
-            item.target = self
-            remoteWallpapersMenu.addItem(item)
+        if !localWallpapers.isEmpty {
+            wallpapersMenu.addItem(.separator())
+            addDisabledItem(title: "Local Videos", to: wallpapersMenu)
+            for wallpaper in localWallpapers {
+                let item = NSMenuItem(title: wallpaper.title, action: #selector(selectWallpaper(_:)), keyEquivalent: "")
+                item.representedObject = wallpaper.url.path
+                item.target = self
+                wallpapersMenu.addItem(item)
+            }
         }
     }
 
-    private func replaceRemoteStatusItem(title: String) {
-        remoteWallpapersMenu.removeAllItems()
+    private func addDisabledItem(title: String, to menu: NSMenu) {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
-        remoteWallpapersMenu.addItem(item)
+        menu.addItem(item)
     }
 
     private func scalingMenuItem() -> NSMenuItem {
