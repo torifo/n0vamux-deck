@@ -36,6 +36,8 @@ cd n0vamux-deck
 Runtime controls are available from the `N0vaMux` menu bar item:
 
 - Wallpapers: N0va Desktop defaults and local videos
+- Displays: per-display wallpaper assignment
+- Shuffle: randomize from all wallpapers or a checked selected pool
 - Open Video...
 - Import Videos...
 - Open Wallpaper Folder
@@ -59,6 +61,8 @@ The official source includes some non-MP4 assets used by the Windows client, suc
 ```sh
 ./scripts/import-n0vamac-samples.sh ~/Downloads/N0vaMac-main.zip
 ```
+
+Use `Displays` to assign a different wallpaper to each connected monitor. Use `Shuffle` to randomize from every available wallpaper, or check items in `Shuffle > Selected Pool` and then choose `Shuffle Selected`.
 
 ## Design
 

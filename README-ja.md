@@ -36,6 +36,8 @@ cd n0vamux-deck
 実行中の基本操作は、メニューバーの `N0vaMux` から行えます：
 
 - Wallpapers：N0va Desktop のデフォルト壁紙とローカル動画
+- Displays：ディスプレイごとの壁紙割り当て
+- Shuffle：全壁紙、またはチェックした壁紙からのランダム選択
 - Open Video...
 - Import Videos...
 - Open Wallpaper Folder
@@ -59,6 +61,8 @@ N0vaMux は、まず中国版 N0va Desktop の公式カタログを読み込み�
 ```sh
 ./scripts/import-n0vamac-samples.sh ~/Downloads/N0vaMac-main.zip
 ```
+
+ディスプレイごとに別の壁紙を使いたい場合は `Displays` から対象ディスプレイを選びます。シャッフルは `Shuffle` から実行でき、全壁紙からランダムに選ぶか、`Shuffle > Selected Pool` でチェックした壁紙だけから選べます。
 
 ## 設計ドキュメント
 

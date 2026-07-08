@@ -18,31 +18,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             configuration.videoURL = wallpaperLibrary.items().first?.url
         }
         let manager = WallpaperWindowManager(configuration: configuration)
-        let monitor = ScreenTopologyMonitor { [weak manager] in
-            manager?.syncWithCurrentScreens()
-        }
         let statusBarController = StatusBarController(
             wallpapers: wallpaperLibrary.items(),
             remoteWallpapers: [],
             initialScalingMode: configuration.scalingMode,
-            onSelectWallpaper: { [weak manager] item in
-                manager?.setVideoURL(item.url)
+            onSelectWallpaper: { [weak manager] item, screenNumber in
+                manager?.setVideoURL(item.url, for: screenNumber)
             },
-            onSelectRemoteWallpaper: { [weak manager, weak wallpaperLibrary, weak remoteWallpaperSource, weak statusBarController] item in
-                statusBarController?.setRemoteDownloadState(title: item.title)
-                Task { @MainActor in
-                    guard let wallpaperLibrary, let remoteWallpaperSource else {
-                        return
-                    }
-                    do {
-                        let url = try await remoteWallpaperSource.download(item, to: wallpaperLibrary.remoteDownloadDirectory())
-                        manager?.setVideoURL(url)
-                        statusBarController?.setWallpapers(wallpaperLibrary.items())
-                        statusBarController?.clearRemoteDownloadState()
-                    } catch {
-                        statusBarController?.setRemoteDownloadError(title: item.title)
-                    }
-                }
+            onSelectRemoteWallpaper: { [weak self] item, screenNumber in
+                self?.selectRemoteWallpaper(item, for: screenNumber)
+            },
+            onClearDisplayWallpaper: { [weak manager] screenNumber in
+                manager?.clearConfiguration(for: screenNumber)
+            },
+            onShuffleWallpapers: { [weak self] choices, screenNumber in
+                self?.shuffleWallpapers(choices, for: screenNumber)
             },
             onOpenVideo: { [weak manager] in
                 Self.openVideo { url in
@@ -71,6 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 manager?.syncWithCurrentScreens(rebuild: true)
             }
         )
+        let monitor = ScreenTopologyMonitor { [weak manager, weak statusBarController] in
+            manager?.syncWithCurrentScreens()
+            statusBarController?.refreshDisplays()
+        }
 
         windowManager = manager
         screenMonitor = monitor
@@ -94,6 +88,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         screenMonitor?.stop()
         windowManager?.closeAll()
+    }
+
+    private func selectRemoteWallpaper(_ item: RemoteWallpaperItem, for screenNumber: NSNumber?) {
+        statusBarController?.setRemoteDownloadState(title: item.title)
+        Task { @MainActor [weak self] in
+            guard
+                let self,
+                let wallpaperLibrary,
+                let remoteWallpaperSource
+            else {
+                return
+            }
+
+            do {
+                let url = try await remoteWallpaperSource.download(item, to: wallpaperLibrary.remoteDownloadDirectory())
+                windowManager?.setVideoURL(url, for: screenNumber)
+                statusBarController?.setWallpapers(wallpaperLibrary.items())
+                statusBarController?.clearRemoteDownloadState()
+            } catch {
+                statusBarController?.setRemoteDownloadError(title: item.title)
+            }
+        }
+    }
+
+    private func shuffleWallpapers(_ choices: [WallpaperChoice], for screenNumber: NSNumber?) {
+        guard let choice = choices.randomElement() else {
+            return
+        }
+
+        switch choice {
+        case .local(let item):
+            windowManager?.setVideoURL(item.url, for: screenNumber)
+        case .remote(let item):
+            selectRemoteWallpaper(item, for: screenNumber)
+        }
     }
 
     private static func openVideo(onSelect: (URL) -> Void) {

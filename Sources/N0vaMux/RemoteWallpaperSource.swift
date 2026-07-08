@@ -53,15 +53,15 @@ final class RemoteWallpaperSource: Sendable {
     }
 
     func catalog() async throws -> [RemoteWallpaperItem] {
-        let officialItems = try? await officialCatalog()
-        let legacyItems = try? await legacyCatalog()
+        let optionalOfficialItems = try? await officialCatalog()
+        let optionalLegacyItems = try? await legacyCatalog()
 
-        guard officialItems != nil || legacyItems != nil else {
+        guard optionalOfficialItems != nil || optionalLegacyItems != nil else {
             throw RemoteWallpaperError.invalidResponse
         }
 
-        let officialItems = officialItems ?? []
-        let legacyItems = legacyItems ?? []
+        let officialItems = optionalOfficialItems ?? []
+        let legacyItems = optionalLegacyItems ?? []
         let officialIDs = Set(officialItems.map(\.id))
         return officialItems + legacyItems.filter { !officialIDs.contains($0.id) }
     }

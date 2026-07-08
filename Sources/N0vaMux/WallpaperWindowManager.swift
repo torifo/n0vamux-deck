@@ -3,6 +3,7 @@ import AppKit
 @MainActor
 final class WallpaperWindowManager {
     private var configuration: WallpaperConfiguration
+    private var configurationsByScreenNumber: [NSNumber: WallpaperConfiguration] = [:]
     private var controllersByScreenNumber: [NSNumber: WallpaperWindowController] = [:]
 
     init(configuration: WallpaperConfiguration) {
@@ -29,9 +30,10 @@ final class WallpaperWindowManager {
 
             if let controller = controllersByScreenNumber[screenNumber] {
                 controller.updateFrame(screen.frame)
+                controller.updateConfiguration(configuration(for: screenNumber))
                 controller.show()
             } else {
-                let controller = WallpaperWindowController(screen: screen, configuration: configuration)
+                let controller = WallpaperWindowController(screen: screen, configuration: configuration(for: screenNumber))
                 controllersByScreenNumber[screenNumber] = controller
                 controller.show()
             }
@@ -43,8 +45,28 @@ final class WallpaperWindowManager {
         rebuildAll()
     }
 
+    func setVideoURL(_ videoURL: URL?, for screenNumber: NSNumber?) {
+        guard let screenNumber else {
+            setVideoURL(videoURL)
+            return
+        }
+
+        var screenConfiguration = configuration(for: screenNumber)
+        screenConfiguration.videoURL = videoURL
+        configurationsByScreenNumber[screenNumber] = screenConfiguration
+        controllersByScreenNumber[screenNumber]?.updateConfiguration(screenConfiguration)
+    }
+
+    func clearConfiguration(for screenNumber: NSNumber) {
+        configurationsByScreenNumber.removeValue(forKey: screenNumber)
+        controllersByScreenNumber[screenNumber]?.updateConfiguration(configuration)
+    }
+
     func setScalingMode(_ scalingMode: WallpaperScalingMode) {
         configuration.scalingMode = scalingMode
+        for screenNumber in configurationsByScreenNumber.keys {
+            configurationsByScreenNumber[screenNumber]?.scalingMode = scalingMode
+        }
         rebuildAll()
     }
 
@@ -56,6 +78,10 @@ final class WallpaperWindowManager {
     private func rebuildAll() {
         closeAll()
         syncWithCurrentScreens()
+    }
+
+    private func configuration(for screenNumber: NSNumber) -> WallpaperConfiguration {
+        configurationsByScreenNumber[screenNumber] ?? configuration
     }
 
     private static func screenNumber(for screen: NSScreen) -> NSNumber? {

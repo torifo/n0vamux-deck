@@ -30,6 +30,10 @@ final class WallpaperWindowController {
         window.setFrame(frame, display: true)
     }
 
+    func updateConfiguration(_ configuration: WallpaperConfiguration) {
+        window.contentView = VideoWallpaperView(configuration: configuration)
+    }
+
     func close() {
         window.close()
     }
