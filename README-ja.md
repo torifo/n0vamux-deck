@@ -10,16 +10,23 @@ macOS ネイティブのディスプレイ API を土台にしているため、
 
 ## 現在の状況
 
-まだ開発初期の段階です。最初のマイルストーンは、`NSScreen` ごとにボーダーレスの動画ウィンドウを 1 枚ずつ配置できる、最小構成の AppKit 壁紙エンジンです。
+まだ開発初期の段階ですが、エンジンの土台は実装済みです。`NSScreen` ごとにボーダーレスの壁紙ウィンドウを配置し、選択した動画を Fill / Fit / Stretch で表示できます。ディスプレイ構成の変更に再同期し、基本操作は macOS のメニューバーから行えます。
 
 ## ローカルでの開発
 
 ```sh
 swift build
-swift run n0vamux -- /path/to/video.mp4
+swift run n0vamux -- [--fill|--fit|--stretch] /path/to/video.mp4
 ```
 
 動画のパスを指定せずに起動すると、プレースホルダーの壁紙ウィンドウが表示され、動画がなくてもディスプレイへの配置を確認できます。
+
+実行中の基本操作は、メニューバーの `N0vaMux` から行えます：
+
+- Open Video...
+- Scaling: Fill / Fit / Stretch
+- Resync Displays
+- Quit N0vaMux
 
 ## 設計ドキュメント
 

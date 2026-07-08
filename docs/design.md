@@ -34,6 +34,7 @@ Responsibilities:
 - `WallpaperWindowManager`: owns the current `NSScreen` to wallpaper-window mapping.
 - `WallpaperWindowController`: creates and configures one borderless `NSWindow` per screen.
 - `VideoWallpaperView`: hosts `AVPlayerLayer` and applies aspect-fill video scaling.
+- `StatusBarController`: exposes basic runtime controls without turning the wallpaper windows into normal app windows.
 
 ## Screen Model
 
@@ -53,11 +54,14 @@ playerLayer.videoGravity = .resizeAspectFill
 
 This fills portrait and ultrawide screens without letterboxing. Cropping is expected behavior for wallpaper.
 
-Later settings may expose:
+Current scaling modes:
 
 - Fill: aspect fill, default
 - Fit: aspect fit with letterboxing
 - Stretch: fill bounds without preserving aspect ratio
+
+Later settings may expose:
+
 - Per-display crop anchor
 
 ## Desktop Window Behavior
@@ -85,7 +89,7 @@ The engine should remain AppKit-owned. Settings UI can evolve separately.
 Initial implementation can be minimal:
 
 - launch with a video path for engine validation
-- later add menu bar controls
+- use the menu bar to open a video, change scaling mode, resync displays, or quit
 - later add a settings window for video library and per-display behavior
 
 If the UI becomes important quickly, use SwiftUI with AppKit bridging for settings surfaces while keeping display/window management in AppKit.
@@ -145,6 +149,7 @@ N0vaMux Deck は macOS 専用のライブ壁紙アプリで、原神など HoYov
 - `WallpaperWindowManager`：`NSScreen` と壁紙ウィンドウの対応関係を管理する
 - `WallpaperWindowController`：スクリーンごとにボーダーレスの `NSWindow` を生成・設定する
 - `VideoWallpaperView`：`AVPlayerLayer` を保持し、アスペクトフィルで動画を拡大縮小する
+- `StatusBarController`：壁紙ウィンドウを通常のアプリウィンドウにせず、基本操作をメニューバーから提供する
 
 ## スクリーンモデル
 
@@ -164,11 +169,14 @@ playerLayer.videoGravity = .resizeAspectFill
 
 これなら縦置きでもウルトラワイドでも、黒帯なしで画面全体を埋められます。壁紙という用途では、はみ出た部分が切れるのは想定どおりの挙動です。
 
-将来的には、設定で次の選択肢を用意するかもしれません：
+現在のスケーリングモード：
 
 - Fill：アスペクトフィル（デフォルト）
 - Fit：アスペクト比を保ったまま全体を表示（黒帯あり）
 - Stretch：アスペクト比を無視して画面いっぱいに引き伸ばす
+
+将来的には、設定で次の選択肢を用意するかもしれません：
+
 - ディスプレイごとの切り抜き位置の指定
 
 ## デスクトップウィンドウとしての挙動
@@ -196,7 +204,7 @@ window.ignoresMouseEvents = true
 最初の実装は最小限で構いません：
 
 - まずは動画パスを指定して起動し、エンジンの動作を確認する
-- その後メニューバーからの操作を追加する
+- メニューバーから動画を開く、スケーリングを切り替える、ディスプレイを再同期する、アプリを終了する
 - さらにその後、動画ライブラリやディスプレイごとの設定を扱う設定ウィンドウを追加する
 
 UI の重要度が早い段階で上がってきた場合は、ディスプレイとウィンドウの管理は AppKit に残したまま、設定画面だけ SwiftUI + AppKit ブリッジで作ります。
@@ -215,4 +223,3 @@ UI の重要度が早い段階で上がってきた場合は、ディスプレ�
 - アプリ起動中の回転変更
 - Mission Control / Spaces の切り替え
 - デスクトップのアイコンやウィンドウへのクリック透過
-

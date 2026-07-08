@@ -10,20 +10,26 @@ The project is built around native macOS display primitives so portrait displays
 
 ## Status
 
-Early scaffold. The first milestone is a minimal AppKit wallpaper engine that can place one borderless video window per `NSScreen`.
+Early engine implementation. N0vaMux can create one borderless wallpaper window per `NSScreen`, play a selected video with aspect-fill/fit/stretch scaling, resync when display parameters change, and expose basic controls from the macOS menu bar.
 
 ## Local Development
 
 ```sh
 swift build
-swift run n0vamux -- /path/to/video.mp4
+swift run n0vamux -- [--fill|--fit|--stretch] /path/to/video.mp4
 ```
 
 If no video path is passed, the app opens placeholder wallpaper windows so display placement can be inspected without media.
+
+Runtime controls are available from the `N0vaMux` menu bar item:
+
+- Open Video...
+- Scaling: Fill / Fit / Stretch
+- Resync Displays
+- Quit N0vaMux
 
 ## Design
 
 - [Design](docs/design.md)
 - [Extension Options](docs/extension-options.md)
 - [Original N0vaMac Notes](docs/original-n0vamac-notes.md)
-
