@@ -47,6 +47,7 @@ cd n0vamux-deck
 - Set Lock Screen Poster
 - Scaling: Center Crop / Fit / Stretch
 - Launch at Login
+- Prevent Display Sleep on Power：電源接続中のみディスプレイ消灯を防止
 - Resync Displays
 - Quit N0vaMux
 
@@ -72,6 +73,8 @@ N0vaMux は、まず中国版 N0va Desktop の公式カタログを読み込み�
 グローバル壁紙、ディスプレイごとの上書き、スケーリング、シャッフルの Selected Pool、お気に入りは `UserDefaults` に保存され、再起動後も復元されます。ディスプレイごとの設定は、macOS が返すディスプレイ UUID を優先し、取れない場合はディスプレイ ID と解像度を fallback にします。
 
 公式カタログの壁紙やローカル動画は `Favorites > Manage Favorites` からお気に入りにできます。お気に入りは再起動後も残り、直接選択、全体シャッフル、ディスプレイごとのシャッフルに使えます。`Language` は英語を標準とし、API に日本語名がある場合は日本語へ切り替えられます。中国語名は表示フォールバックには使いません。`Launch at Login` では、サインイン後に N0vaMux を自動起動するかを切り替えられます。
+
+`Prevent Display Sleep on Power` を有効にすると、Mac が電源に接続されている間だけ IOKit の display sleep assertion を張り、ディスプレイの自動消灯を抑制します。バッテリー駆動へ切り替わった場合やアプリ終了時には自動で解除されます。これはデスクトップセッション中の表示維持であり、macOS の本物のロック画面やログイン画面の上にアプリを表示するものではありません。
 
 ## ロック画面ポスター
 

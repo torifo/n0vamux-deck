@@ -35,6 +35,7 @@ Responsibilities:
 - `WallpaperWindowController`: creates and configures one borderless `NSWindow` per screen.
 - `VideoWallpaperView`: hosts `AVPlayerLayer` and applies aspect-fill video scaling.
 - `StatusBarController`: exposes basic runtime controls without turning the wallpaper windows into normal app windows.
+- `SleepPreventionController`: owns the optional IOKit display-sleep assertion and only enables it while the Mac is connected to power.
 
 ## Screen Model
 
@@ -63,6 +64,12 @@ Current scaling modes:
 Later settings may expose:
 
 - Per-display crop anchor
+
+## Display Sleep Prevention
+
+N0vaMux can optionally prevent display sleep while the Mac is connected to AC power. This uses `IOPMAssertionCreateWithName` with `kIOPMAssertionTypeNoDisplaySleep`. The assertion is released when the app quits, when the user disables the setting, or when the machine switches to battery power.
+
+This feature is intentionally scoped to active desktop sessions. macOS does not allow an AppKit app to draw over the secure lock screen or login window, so lock-screen-like behavior must be implemented as a desktop-session surface or as generated lock screen posters.
 
 ## Desktop Window Behavior
 
@@ -150,6 +157,7 @@ N0vaMux Deck は macOS 専用のライブ壁紙アプリで、原神など HoYov
 - `WallpaperWindowController`：スクリーンごとにボーダーレスの `NSWindow` を生成・設定する
 - `VideoWallpaperView`：`AVPlayerLayer` を保持し、アスペクトフィルで動画を拡大縮小する
 - `StatusBarController`：壁紙ウィンドウを通常のアプリウィンドウにせず、基本操作をメニューバーから提供する
+- `SleepPreventionController`：任意の IOKit display sleep assertion を管理し、Mac が電源に接続されている間だけ有効にする
 
 ## スクリーンモデル
 
@@ -178,6 +186,12 @@ playerLayer.videoGravity = .resizeAspectFill
 将来的には、設定で次の選択肢を用意するかもしれません：
 
 - ディスプレイごとの切り抜き位置の指定
+
+## 画面消灯の防止
+
+N0vaMux は、Mac がAC電源に接続されている間だけディスプレイの自動消灯を防ぐ設定を持てます。実装は `IOPMAssertionCreateWithName` と `kIOPMAssertionTypeNoDisplaySleep` を使い、アプリ終了時、設定OFF時、バッテリー駆動への切り替え時に assertion を解除します。
+
+この機能の範囲は、あくまでログイン中のデスクトップセッションです。macOS のセキュアなロック画面やログイン画面の上に AppKit アプリを表示することはできないため、ロック画面風の体験はデスクトップセッション内の全画面表示、または生成済みのロック画面ポスターで扱います。
 
 ## デスクトップウィンドウとしての挙動
 

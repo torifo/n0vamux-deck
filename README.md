@@ -47,6 +47,7 @@ Runtime controls are available from the `N0vaMux` menu bar item:
 - Set Lock Screen Poster
 - Scaling: Center Crop / Fit / Stretch
 - Launch at Login
+- Prevent Display Sleep on Power: prevent display sleep only while connected to power
 - Resync Displays
 - Quit N0vaMux
 
@@ -72,6 +73,8 @@ Use `Per-Display Wallpapers` to assign a different wallpaper to each connected m
 N0vaMux remembers personal settings in `UserDefaults`, including the global wallpaper, per-display wallpaper overrides, scaling mode, shuffle selected pool, and favorite wallpapers. Display-specific settings use the display UUID when macOS exposes one, with the display ID and resolution as a fallback.
 
 Use `Favorites > Manage Favorites` to mark official catalog wallpapers or local videos. Favorites persist across restarts and can be selected directly, shuffled globally, or shuffled per display. `Language` defaults official catalog titles to English and can switch to Japanese when the API provides Japanese names; Chinese titles are not used as a display fallback. `Launch at Login` toggles whether macOS starts N0vaMux automatically after sign-in.
+
+Enable `Prevent Display Sleep on Power` to create an IOKit display-sleep assertion while the Mac is connected to AC power. The assertion is released automatically when the app quits or when the Mac switches to battery power. This keeps the wallpaper visible during an active desktop session; it does not place N0vaMux over the real macOS lock screen or login window.
 
 ## Lock Screen Posters
 
