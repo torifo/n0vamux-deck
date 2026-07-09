@@ -1,0 +1,85 @@
+import Foundation
+
+final class AppSettings {
+    private enum Key {
+        static let globalVideoPath = "globalVideoPath"
+        static let displayVideoPaths = "displayVideoPaths"
+        static let scalingMode = "scalingMode"
+        static let selectedShuffleChoiceIDs = "selectedShuffleChoiceIDs"
+        static let favoriteChoiceIDs = "favoriteChoiceIDs"
+    }
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    var globalVideoURL: URL? {
+        get {
+            guard let path = defaults.string(forKey: Key.globalVideoPath), !path.isEmpty else {
+                return nil
+            }
+            return URL(fileURLWithPath: path)
+        }
+        set {
+            defaults.set(newValue?.standardizedFileURL.path, forKey: Key.globalVideoPath)
+        }
+    }
+
+    var scalingMode: WallpaperScalingMode {
+        get {
+            guard
+                let rawValue = defaults.string(forKey: Key.scalingMode),
+                let mode = WallpaperScalingMode(rawValue: rawValue)
+            else {
+                return .fill
+            }
+            return mode
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.scalingMode)
+        }
+    }
+
+    var selectedShuffleChoiceIDs: Set<String> {
+        get {
+            Set(defaults.stringArray(forKey: Key.selectedShuffleChoiceIDs) ?? [])
+        }
+        set {
+            defaults.set(Array(newValue).sorted(), forKey: Key.selectedShuffleChoiceIDs)
+        }
+    }
+
+    var favoriteChoiceIDs: Set<String> {
+        get {
+            Set(defaults.stringArray(forKey: Key.favoriteChoiceIDs) ?? [])
+        }
+        set {
+            defaults.set(Array(newValue).sorted(), forKey: Key.favoriteChoiceIDs)
+        }
+    }
+
+    func videoURL(forDisplayKey displayKey: String) -> URL? {
+        guard let path = displayVideoPaths()[displayKey], !path.isEmpty else {
+            return nil
+        }
+        return URL(fileURLWithPath: path)
+    }
+
+    func setVideoURL(_ videoURL: URL?, forDisplayKey displayKey: String) {
+        var paths = displayVideoPaths()
+        paths[displayKey] = videoURL?.standardizedFileURL.path
+        defaults.set(paths, forKey: Key.displayVideoPaths)
+    }
+
+    func clearVideoURL(forDisplayKey displayKey: String) {
+        var paths = displayVideoPaths()
+        paths.removeValue(forKey: displayKey)
+        defaults.set(paths, forKey: Key.displayVideoPaths)
+    }
+
+    private func displayVideoPaths() -> [String: String] {
+        defaults.dictionary(forKey: Key.displayVideoPaths) as? [String: String] ?? [:]
+    }
+}

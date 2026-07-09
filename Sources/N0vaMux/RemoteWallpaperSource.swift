@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 struct RemoteWallpaperItem: Equatable, Sendable {
@@ -26,6 +27,7 @@ enum RemoteWallpaperError: Error {
     case invalidResponse
     case invalidCipherText
     case emptyOfficialPage
+    case invalidVideo
 }
 
 final class RemoteWallpaperSource: Sendable {
@@ -511,6 +513,7 @@ final class RemoteWallpaperSource: Sendable {
         try validate(response: response)
         try FileManager.default.moveItem(at: downloadedURL, to: temporaryURL)
         try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
+        try validatePlayableVideo(at: destinationURL)
         return destinationURL
     }
 
@@ -536,6 +539,7 @@ final class RemoteWallpaperSource: Sendable {
         try validate(response: response)
         try writeMP4NormalizingNDF(from: downloadedURL, to: temporaryURL)
         try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
+        try validatePlayableVideo(at: destinationURL)
         return destinationURL
     }
 
@@ -574,6 +578,19 @@ final class RemoteWallpaperSource: Sendable {
         }
 
         return markerRange.lowerBound - 4
+    }
+
+    private func validatePlayableVideo(at url: URL) throws {
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+
+        do {
+            _ = try generator.copyCGImage(at: .zero, actualTime: nil)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw RemoteWallpaperError.invalidVideo
+        }
     }
 
     private func safeFilename(_ title: String) -> String {

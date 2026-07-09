@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController?
     private var wallpaperLibrary: WallpaperLibrary?
     private var remoteWallpaperSource: RemoteWallpaperSource?
+    private let settings = AppSettings()
     private let lockScreenPosterExporter = LockScreenPosterExporter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -15,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let wallpaperLibrary = WallpaperLibrary()
         let remoteWallpaperSource = RemoteWallpaperSource()
         var configuration = AppConfiguration.parse(arguments: CommandLine.arguments)
+        configuration.scalingMode = settings.scalingMode
+        if configuration.videoURL == nil {
+            configuration.videoURL = existingURL(settings.globalVideoURL)
+        }
         if configuration.videoURL == nil {
             configuration.videoURL = wallpaperLibrary.items().first?.url
         }
@@ -23,24 +28,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             wallpapers: wallpaperLibrary.items(),
             remoteWallpapers: [],
             initialScalingMode: configuration.scalingMode,
-            onSelectWallpaper: { [weak manager] item, screenNumber in
+            selectedShuffleChoiceIDs: settings.selectedShuffleChoiceIDs,
+            favoriteChoiceIDs: settings.favoriteChoiceIDs,
+            launchAtLoginEnabled: LoginItemController.isEnabled,
+            onSelectWallpaper: { [weak self, weak manager] item, screenNumber in
                 manager?.setVideoURL(item.url, for: screenNumber)
+                self?.saveVideoURL(item.url, for: screenNumber)
             },
             onSelectRemoteWallpaper: { [weak self] item, screenNumber in
                 self?.selectRemoteWallpaper(item, for: screenNumber)
             },
-            onClearDisplayWallpaper: { [weak manager] screenNumber in
+            onClearDisplayWallpaper: { [weak self, weak manager] screenNumber in
                 manager?.clearConfiguration(for: screenNumber)
+                self?.clearDisplaySetting(for: screenNumber)
             },
             onShuffleWallpapers: { [weak self] choices, screenNumber in
                 self?.shuffleWallpapers(choices, for: screenNumber)
             },
-            onOpenVideo: { [weak manager] in
+            onOpenVideo: { [weak self, weak manager] in
                 Self.openVideo { url in
                     manager?.setVideoURL(url)
+                    self?.settings.globalVideoURL = url
                 }
             },
-            onImportVideos: { [weak manager, weak wallpaperLibrary, weak statusBarController] in
+            onImportVideos: { [weak self, weak manager, weak wallpaperLibrary, weak statusBarController] in
                 Self.importVideos { urls in
                     guard let wallpaperLibrary else {
                         return
@@ -49,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     statusBarController?.setWallpapers(items)
                     if let firstItem = items.first {
                         manager?.setVideoURL(firstItem.url)
+                        self?.settings.globalVideoURL = firstItem.url
                     }
                 }
             },
@@ -61,8 +73,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onRefreshRemoteCatalog: { [weak self] in
                 self?.refreshRemoteCatalog()
             },
-            onSetScalingMode: { [weak manager] scalingMode in
+            onSetScalingMode: { [weak self, weak manager] scalingMode in
+                self?.settings.scalingMode = scalingMode
                 manager?.setScalingMode(scalingMode)
+            },
+            onToggleLaunchAtLogin: { [weak self] in
+                self?.toggleLaunchAtLogin()
+            },
+            onUpdateSelectedShuffleChoices: { [weak self] choiceIDs in
+                self?.settings.selectedShuffleChoiceIDs = choiceIDs
+            },
+            onUpdateFavoriteChoices: { [weak self] choiceIDs in
+                self?.settings.favoriteChoiceIDs = choiceIDs
             },
             onResync: { [weak manager] in
                 manager?.syncWithCurrentScreens(rebuild: true)
@@ -79,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.wallpaperLibrary = wallpaperLibrary
         self.remoteWallpaperSource = remoteWallpaperSource
 
+        applyDisplaySettings(to: manager)
         manager.syncWithCurrentScreens()
         monitor.start()
         refreshRemoteCatalog()
@@ -115,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 let url = try await remoteWallpaperSource.download(item, to: wallpaperLibrary.remoteDownloadDirectory())
                 windowManager?.setVideoURL(url, for: screenNumber)
+                saveVideoURL(url, for: screenNumber)
                 statusBarController?.setWallpapers(wallpaperLibrary.items())
                 statusBarController?.clearRemoteDownloadState()
             } catch {
@@ -166,9 +190,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch choice {
         case .local(let item):
             windowManager?.setVideoURL(item.url, for: screenNumber)
+            saveVideoURL(item.url, for: screenNumber)
         case .remote(let item):
             selectRemoteWallpaper(item, for: screenNumber)
         }
+    }
+
+    private func applyDisplaySettings(to manager: WallpaperWindowManager) {
+        for screen in NSScreen.screens {
+            guard
+                let screenNumber = DisplayIdentity.screenNumber(for: screen),
+                let displayKey = DisplayIdentity.key(for: screen),
+                let videoURL = existingURL(settings.videoURL(forDisplayKey: displayKey))
+            else {
+                continue
+            }
+
+            manager.setVideoURL(videoURL, for: screenNumber)
+        }
+    }
+
+    private func saveVideoURL(_ videoURL: URL, for screenNumber: NSNumber?) {
+        guard let screenNumber else {
+            settings.globalVideoURL = videoURL
+            return
+        }
+
+        guard let displayKey = DisplayIdentity.key(forScreenNumber: screenNumber) else {
+            return
+        }
+        settings.setVideoURL(videoURL, forDisplayKey: displayKey)
+    }
+
+    private func clearDisplaySetting(for screenNumber: NSNumber) {
+        guard let displayKey = DisplayIdentity.key(forScreenNumber: screenNumber) else {
+            return
+        }
+        settings.clearVideoURL(forDisplayKey: displayKey)
+    }
+
+    private func toggleLaunchAtLogin() {
+        do {
+            try LoginItemController.setEnabled(!LoginItemController.isEnabled)
+            statusBarController?.setLaunchAtLoginEnabled(LoginItemController.isEnabled)
+        } catch {
+            NSSound.beep()
+        }
+    }
+
+    private func existingURL(_ url: URL?) -> URL? {
+        guard let url, FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+        return url
     }
 
     private static func openVideo(onSelect: (URL) -> Void) {

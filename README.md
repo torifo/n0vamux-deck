@@ -38,12 +38,14 @@ Runtime controls are available from the `N0vaMux` menu bar item:
 - All Displays Wallpaper: choose the wallpaper used by every display
 - Per-Display Wallpapers: override the wallpaper for one connected display
 - Shuffle: randomize from all wallpapers or a checked selected pool
+- Favorites: keep a persistent favorite pool for official and local wallpapers
 - Refresh Wallpaper Catalog
 - Play Video Once...
 - Add Videos to Library...
 - Open Wallpaper Folder
 - Set Lock Screen Poster
 - Scaling: Center Crop / Fit / Stretch
+- Launch at Login
 - Resync Displays
 - Quit N0vaMux
 
@@ -65,6 +67,10 @@ The official source publishes N0va-wrapped `.ndf` videos as well as some non-MP4
 ```
 
 Use `Per-Display Wallpapers` to assign a different wallpaper to each connected monitor. Use `Refresh Wallpaper Catalog` after the official catalog changes. Use `Shuffle` to randomize from every available wallpaper, or check items in `Shuffle > Selected Pool` and then choose `Shuffle Selected`.
+
+N0vaMux remembers personal settings in `UserDefaults`, including the global wallpaper, per-display wallpaper overrides, scaling mode, shuffle selected pool, and favorite wallpapers. Display-specific settings use the display UUID when macOS exposes one, with the display ID and resolution as a fallback.
+
+Use `Favorites > Manage Favorites` to mark official catalog wallpapers or local videos. Favorites persist across restarts and can be selected directly, shuffled globally, or shuffled per display. `Launch at Login` toggles whether macOS starts N0vaMux automatically after sign-in.
 
 ## Lock Screen Posters
 

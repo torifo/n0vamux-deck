@@ -24,6 +24,14 @@ Keep these AppKit-owned:
 
 SwiftUI can be hosted via `NSHostingController` for normal app UI.
 
+The menu bar now covers persistence, favorites, and basic launch-at-login control. Move to a SwiftUI/AppKit bridge when filtering and catalog browsing need more than simple nested menus:
+
+- search by title
+- filter by source/game/tag/download state
+- preview thumbnails
+- batch favorite or shuffle-pool management
+- rename displays and inspect persistent display identifiers
+
 ## WKWebView Renderer
 
 Best fit when wallpapers are HTML/CSS/video compositions.
@@ -153,6 +161,14 @@ Do not add this abstraction until at least two renderer implementations exist.
 - クリック透過の制御
 
 通常のアプリ UI であれば、`NSHostingController` を介して SwiftUI を載せられます。
+
+現在のメニューバー UI でも、設定保存、お気に入り、基本的なログイン時起動は扱えます。検索やカタログ閲覧がネストしたメニューでは足りなくなったら、SwiftUI/AppKit ブリッジへ移します：
+
+- タイトル検索
+- 取得元、ゲーム、タグ、ダウンロード状態での絞り込み
+- サムネイルプレビュー
+- お気に入りや shuffle pool の一括管理
+- ディスプレイ名の編集と永続ディスプレイ ID の確認
 
 ## WKWebView レンダラー
 

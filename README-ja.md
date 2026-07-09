@@ -38,12 +38,14 @@ cd n0vamux-deck
 - All Displays Wallpaper：全ディスプレイ共通の壁紙選択
 - Per-Display Wallpapers：ディスプレイごとの壁紙上書き
 - Shuffle：全壁紙、またはチェックした壁紙からのランダム選択
+- Favorites：公式壁紙やローカル動画のお気に入り管理
 - Refresh Wallpaper Catalog
 - Play Video Once...
 - Add Videos to Library...
 - Open Wallpaper Folder
 - Set Lock Screen Poster
 - Scaling: Center Crop / Fit / Stretch
+- Launch at Login
 - Resync Displays
 - Quit N0vaMux
 
@@ -65,6 +67,10 @@ N0vaMux は、まず中国版 N0va Desktop の公式カタログを読み込み�
 ```
 
 ディスプレイごとに別の壁紙を使いたい場合は `Per-Display Wallpapers` から対象ディスプレイを選びます。公式カタログの更新を取り込みたいときは `Refresh Wallpaper Catalog` を使います。シャッフルは `Shuffle` から実行でき、全壁紙からランダムに選ぶか、`Shuffle > Selected Pool` でチェックした壁紙だけから選べます。
+
+グローバル壁紙、ディスプレイごとの上書き、スケーリング、シャッフルの Selected Pool、お気に入りは `UserDefaults` に保存され、再起動後も復元されます。ディスプレイごとの設定は、macOS が返すディスプレイ UUID を優先し、取れない場合はディスプレイ ID と解像度を fallback にします。
+
+公式カタログの壁紙やローカル動画は `Favorites > Manage Favorites` からお気に入りにできます。お気に入りは再起動後も残り、直接選択、全体シャッフル、ディスプレイごとのシャッフルに使えます。`Launch at Login` では、サインイン後に N0vaMux を自動起動するかを切り替えられます。
 
 ## ロック画面ポスター
 

@@ -63,12 +63,12 @@ final class WallpaperWindowManager {
     }
 
     func activeScreenNumbers() -> [NSNumber] {
-        NSScreen.screens.compactMap(Self.screenNumber(for:))
+        NSScreen.screens.compactMap(DisplayIdentity.screenNumber(for:))
     }
 
     func currentScreenConfigurations() -> [(screen: NSScreen, configuration: WallpaperConfiguration)] {
         NSScreen.screens.compactMap { screen in
-            guard let screenNumber = Self.screenNumber(for: screen) else {
+            guard let screenNumber = DisplayIdentity.screenNumber(for: screen) else {
                 return nil
             }
 
@@ -99,6 +99,6 @@ final class WallpaperWindowManager {
     }
 
     private static func screenNumber(for screen: NSScreen) -> NSNumber? {
-        screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        DisplayIdentity.screenNumber(for: screen)
     }
 }
