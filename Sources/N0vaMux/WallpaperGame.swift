@@ -13,8 +13,8 @@ enum WallpaperGame: String, CaseIterable, Sendable {
     /// franchise keywords. The official "game" group mixes several HoYoverse
     /// titles (e.g. "Silver Wolf LV.999" is Star Rail), so the group key alone
     /// is only a default. Unmatched titles keep `defaultGame`.
-    static func classify(title: String, defaultGame: WallpaperGame) -> WallpaperGame {
-        let lowered = title.lowercased()
+    static func classify(text: String, defaultGame: WallpaperGame) -> WallpaperGame {
+        let lowered = text.lowercased()
 
         for (keyword, game) in keywordGames where lowered.contains(keyword) {
             return game
@@ -29,6 +29,8 @@ enum WallpaperGame: String, CaseIterable, Sendable {
         // Honkai: Star Rail — franchise words
         ("star rail", .starRail), ("スターレイル", .starRail), ("astral express", .starRail),
         ("amphoreus", .starRail), ("penacony", .starRail), ("trailblaze", .starRail),
+        ("honkai: star rail", .starRail), ("崩壊：スターレイル", .starRail),
+        ("崩坏：星穹铁道", .starRail), ("崩坏星穹铁道", .starRail), ("星穹铁道", .starRail),
         // Honkai: Star Rail — characters
         ("silver wolf", .starRail), ("銀狼", .starRail), ("kafka", .starRail),
         ("jingliu", .starRail), ("firefly", .starRail), ("sparkle", .starRail),
@@ -46,6 +48,8 @@ enum WallpaperGame: String, CaseIterable, Sendable {
         ("zenless", .zenless), ("ゼンレス", .zenless), ("new eridu", .zenless),
         ("bangboo", .zenless), ("ボンプ", .zenless),
         ("victoria housekeeping", .zenless), ("krampus", .zenless),
+        ("zenless zone zero", .zenless), ("ゼンレスゾーンゼロ", .zenless),
+        ("ゼンゼロ", .zenless), ("绝区零", .zenless), ("絕區零", .zenless),
         // Zenless Zone Zero — characters
         ("ellen joe", .zenless), ("zhu yuan", .zenless), ("jane doe", .zenless),
         ("burnice", .zenless), ("miyabi", .zenless), ("nicole demara", .zenless),
@@ -69,7 +73,7 @@ enum WallpaperGame: String, CaseIterable, Sendable {
         ("venti", .genshin), ("ningguang", .genshin), ("yelan", .genshin),
         ("ayaka", .genshin), ("yoimiya", .genshin), ("shenhe", .genshin),
         // Lumi (N0va Desktop mascot)
-        ("lumi", .lumi)
+        ("lumi", .lumi), ("鹿鸣", .lumi), ("鹿鳴", .lumi)
     ]
 
     var displayName: String {

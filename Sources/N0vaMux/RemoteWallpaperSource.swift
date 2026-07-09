@@ -68,7 +68,7 @@ final class RemoteWallpaperSource: Sendable {
     // candidates for Star Rail / Zenless Zone Zero groups. Keys that return
     // items are logged on refresh so real keys can be promoted later.
     private let officialGroups: [(key: String, game: WallpaperGame)] = [
-        ("game", .genshin),
+        ("game", .other),
         ("hkrpg", .starRail),
         ("starrail", .starRail),
         ("starRail", .starRail),
@@ -273,10 +273,11 @@ final class RemoteWallpaperSource: Sendable {
             }
 
             let title = titleOverridesByID[id] ?? officialTitle(for: dictionary, game: game)
+            let classificationText = officialClassificationText(for: dictionary, title: title)
             return RemoteWallpaperItem(
                 id: id,
                 title: title,
-                game: WallpaperGame.classify(title: title, defaultGame: game),
+                game: WallpaperGame.classify(text: classificationText, defaultGame: game),
                 source: officialSource(for: videoURL)
             )
         }
@@ -439,6 +440,51 @@ final class RemoteWallpaperSource: Sendable {
         }
 
         return "\(game.displayName) Wallpaper"
+    }
+
+    private func officialClassificationText(for dictionary: [String: Any], title: String) -> String {
+        var parts = [title]
+
+        if let author = stringValue(for: "author", in: dictionary) {
+            parts.append(author)
+        }
+        if let format = stringValue(for: "format", in: dictionary) {
+            parts.append(format)
+        }
+
+        for key in ["lang_name", "tags", "filter_tags"] {
+            parts.append(contentsOf: localizedNameValues(from: dictionary[key]))
+        }
+
+        return parts.joined(separator: " ")
+    }
+
+    private func localizedNameValues(from value: Any?) -> [String] {
+        if let entries = value as? [[String: Any]] {
+            return entries.flatMap { entry -> [String] in
+                var names: [String] = []
+                if let name = entry["name"] as? String, !name.isEmpty {
+                    names.append(name)
+                }
+                names.append(contentsOf: localizedNameValues(from: entry["lang_name"]))
+                return names
+            }
+        }
+
+        if let array = value as? [Any] {
+            return array.flatMap(localizedNameValues)
+        }
+
+        if let dictionary = value as? [String: Any] {
+            var names: [String] = []
+            if let name = dictionary["name"] as? String, !name.isEmpty {
+                names.append(name)
+            }
+            names.append(contentsOf: localizedNameValues(from: dictionary["lang_name"]))
+            return names
+        }
+
+        return []
     }
 
     /// Normalizes lang codes into "EN"/"JA"/"ZH" buckets; the API's exact

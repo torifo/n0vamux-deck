@@ -28,6 +28,7 @@ final class WallpaperLibrary {
         ]
 
         ensureDirectoriesExist()
+        migrateLegacyOfficialDownloads()
     }
 
     func items() -> [WallpaperItem] {
@@ -75,6 +76,42 @@ final class WallpaperLibrary {
         }
     }
 
+    private func migrateLegacyOfficialDownloads() {
+        let officialDirectory = remoteDownloadDirectory()
+        guard
+            let files = try? fileManager.contentsOfDirectory(
+                at: primaryDirectory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            )
+        else {
+            return
+        }
+
+        for file in files where supportedExtensions.contains(file.pathExtension.lowercased()) {
+            guard isLegacyOfficialDownload(file) else {
+                continue
+            }
+
+            let destination = uniqueDestinationURL(for: file.lastPathComponent, in: officialDirectory)
+            try? fileManager.moveItem(at: file, to: destination)
+        }
+    }
+
+    private func isLegacyOfficialDownload(_ url: URL) -> Bool {
+        let name = url.deletingPathExtension().lastPathComponent
+        if name.hasPrefix("CN game - ")
+            || name.hasPrefix("CN lumi - ")
+            || name.hasPrefix("CN defaultGroup - ")
+            || name.hasPrefix("CN hkrpg - ")
+            || name.hasPrefix("CN zzz - ") {
+            return true
+        }
+
+        let pattern = #"^N0va Wallpaper [0-9]+$"#
+        return name.range(of: pattern, options: .regularExpression) != nil
+    }
+
     private func videoFiles(in directory: URL) -> [URL] {
         guard
             let files = try? fileManager.contentsOfDirectory(
@@ -92,7 +129,11 @@ final class WallpaperLibrary {
     }
 
     private func uniqueDestinationURL(for fileName: String) -> URL {
-        let baseURL = primaryDirectory.appendingPathComponent(fileName)
+        uniqueDestinationURL(for: fileName, in: primaryDirectory)
+    }
+
+    private func uniqueDestinationURL(for fileName: String, in directory: URL) -> URL {
+        let baseURL = directory.appendingPathComponent(fileName)
         guard fileManager.fileExists(atPath: baseURL.path) else {
             return baseURL
         }
@@ -102,13 +143,13 @@ final class WallpaperLibrary {
 
         for index in 2...999 {
             let candidateName = "\(baseName) \(index).\(fileExtension)"
-            let candidateURL = primaryDirectory.appendingPathComponent(candidateName)
+            let candidateURL = directory.appendingPathComponent(candidateName)
             if !fileManager.fileExists(atPath: candidateURL.path) {
                 return candidateURL
             }
         }
 
-        return primaryDirectory.appendingPathComponent("\(baseName) \(UUID().uuidString).\(fileExtension)")
+        return directory.appendingPathComponent("\(baseName) \(UUID().uuidString).\(fileExtension)")
     }
 }
 
