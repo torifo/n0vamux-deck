@@ -127,7 +127,13 @@ final class StatusBarController {
     }
 
     private func configure(wallpapers: [WallpaperItem], remoteWallpapers: [RemoteWallpaperItem]) {
-        item.button?.title = "N0vaMux"
+        item.length = NSStatusItem.squareLength
+        if let icon = Self.statusBarIcon() {
+            item.button?.image = icon
+            item.button?.title = ""
+        } else {
+            item.button?.title = "N0vaMux"
+        }
         item.button?.toolTip = "N0vaMux Deck"
 
         let menu = NSMenu()
@@ -456,5 +462,22 @@ final class StatusBarController {
 
     private static func screenNumber(for screen: NSScreen) -> NSNumber? {
         screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+    }
+
+    private static func statusBarIcon() -> NSImage? {
+        let image: NSImage?
+        if let url = Bundle.main.url(forResource: "n0vamux-deck", withExtension: "icns") {
+            image = NSImage(contentsOf: url)
+        } else {
+            image = NSImage(named: "n0vamux-deck")
+        }
+
+        guard let image else {
+            return nil
+        }
+
+        image.size = NSSize(width: 18, height: 18)
+        image.isTemplate = false
+        return image
     }
 }
