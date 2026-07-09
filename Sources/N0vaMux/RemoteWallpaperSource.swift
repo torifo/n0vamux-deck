@@ -84,6 +84,46 @@ final class RemoteWallpaperSource: Sendable {
     // names are cryptic (vid/id fallbacks). Keyed by RemoteWallpaperItem.id.
     private let titleOverridesByID: [String: String] = [:]
 
+    // The official catalog often ships English and Chinese names only. Keep a
+    // curated English -> Japanese layer so Japanese mode can still be useful
+    // without falling back to Chinese.
+    private let japaneseTitlesByEnglishTitle: [String: String] = [
+        "Night of Dice-Twirling Musings": "サイコロが巡る夜の随想",
+        "Night of Gentle Lamplight": "やさしい灯火の夜",
+        "Breath of All-Cleansing Rain": "すべてを洗う雨の息吹",
+        "Vibrant Harriers Aloft in Spring Breeze": "春風に舞う鮮やかなチュウヒ",
+        "Masquerade of the Guilty": "罪人の円舞曲",
+        "Roses and Muskets": "薔薇と銃士",
+        "Lean, Mean, Cleaning Machine! (Lumine)": "凄腕お掃除マシン！（蛍）",
+        "Lean, Mean, Cleaning Machine! (Aether)": "凄腕お掃除マシン！（空）",
+        "Genshin Concert 2023": "原神コンサート2023",
+        "Memories of Herbal Aromas": "薬草の香りの記憶",
+        "Dream of Roving Stars-Nahida": "流星の夢-ナヒーダ",
+        "Dream of Roving Stars-Raiden Shogun": "流星の夢-雷電将軍",
+        "Dream of Roving Stars-Zhongli": "流星の夢-鍾離",
+        "Dream of Roving Stars-Venti": "流星の夢-ウェンティ",
+        "Dream of Roving Stars-Lumine": "流星の夢-蛍",
+        "Dream of Roving Stars-Aether": "流星の夢-空",
+        "The Realm of Reflection": "映影の世界",
+        "Twirling Radiance Throughout the Seasons": "四季を巡る輝き",
+        "Thoughts Like Wind and Dew": "風露のような思い",
+        "A Scattered Rainbow Over Spring Dew": "春露に散る虹",
+        "A Handful of Golden Dreams": "黄金の夢ひと握り",
+        "All Senses Clear, All Existence Void(I)": "六根清浄、諸相空無（一）",
+        "All Senses Clear, All Existence Void(II)": "六根清浄、諸相空無（二）",
+        "Akasha Pulses, the Kalpa Flame Rises(I)": "虚空の鼓動、劫火高揚（一）",
+        "Akasha Pulses, the Kalpa Flame Rises(II)": "虚空の鼓動、劫火高揚（二）",
+        "Akasha Pulses, the Kalpa Flame Rises(III)": "虚空の鼓動、劫火高揚（三）",
+        "Strolling Beneath a Moon Awaiting Spring": "春を待つ月下の散歩",
+        "Lonesome Dream": "孤独な夢",
+        "Silhouette of a Wandering Kitsune": "流浪の狐の影",
+        "Plenilune Gaze": "満月の眼差し",
+        "Genshin Impact 2nd Anniversary": "原神2周年",
+        "Brilliance of Blooming Fireworks": "咲き誇る花火の輝き",
+        "Hanamizaka's Aspirations": "花見坂の志",
+        "Sigil of Permission": "百無禁忌籙"
+    ]
+
     init(titleLanguage: WallpaperTitleLanguage = .english, session: URLSession = .shared) {
         self.titleLanguage = titleLanguage
         self.session = session
@@ -425,7 +465,7 @@ final class RemoteWallpaperSource: Sendable {
                 return japanese
             }
             if let english = names["EN"] {
-                return english
+                return japaneseTitlesByEnglishTitle[english] ?? english
             }
         }
 
