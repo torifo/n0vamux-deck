@@ -42,6 +42,9 @@ final class WallpaperWindowManager {
 
     func setVideoURL(_ videoURL: URL?) {
         configuration.videoURL = videoURL
+        // A global selection must win everywhere: drop per-display overrides,
+        // otherwise displays with an override never visibly change.
+        configurationsByScreenNumber.removeAll()
         rebuildAll()
     }
 
@@ -80,6 +83,14 @@ final class WallpaperWindowManager {
         configuration.scalingMode = scalingMode
         for screenNumber in configurationsByScreenNumber.keys {
             configurationsByScreenNumber[screenNumber]?.scalingMode = scalingMode
+        }
+        rebuildAll()
+    }
+
+    func setAlignment(_ alignment: WallpaperAlignment) {
+        configuration.alignment = alignment
+        for screenNumber in configurationsByScreenNumber.keys {
+            configurationsByScreenNumber[screenNumber]?.alignment = alignment
         }
         rebuildAll()
     }

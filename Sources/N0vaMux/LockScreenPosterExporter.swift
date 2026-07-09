@@ -33,6 +33,18 @@ final class LockScreenPosterExporter {
     }
 
     private func posterImage(from videoURL: URL, for screen: NSScreen) async throws -> NSImage {
+        if WallpaperMedia.isImageURL(videoURL) {
+            guard
+                let source = CGImageSourceCreateWithURL(videoURL as CFURL, nil),
+                let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let targetSize = pixelSize(for: screen)
+            let croppedImage = centerCroppedImage(cgImage, targetSize: targetSize)
+            return NSImage(cgImage: croppedImage, size: NSSize(width: targetSize.width, height: targetSize.height))
+        }
+
         let asset = AVURLAsset(url: videoURL)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true

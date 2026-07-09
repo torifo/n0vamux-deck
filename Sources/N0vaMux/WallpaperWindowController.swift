@@ -5,8 +5,10 @@ import CoreGraphics
 final class WallpaperWindowController {
     let screenNumber: NSNumber
     private let window: NSWindow
+    private var currentConfiguration: WallpaperConfiguration
 
     init(screen: NSScreen, configuration: WallpaperConfiguration) {
+        currentConfiguration = configuration
         screenNumber = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber ?? -1
 
         window = NSWindow(
@@ -18,7 +20,12 @@ final class WallpaperWindowController {
         )
 
         configureWindow()
-        window.contentView = VideoWallpaperView(configuration: configuration)
+        let container = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        container.autoresizesSubviews = true
+        window.contentView = container
+        let wallpaperView = VideoWallpaperView(configuration: configuration)
+        wallpaperView.frame = container.bounds
+        container.addSubview(wallpaperView)
         updateFrame(screen.frame)
     }
 
@@ -32,7 +39,26 @@ final class WallpaperWindowController {
     }
 
     func updateConfiguration(_ configuration: WallpaperConfiguration) {
-        window.contentView = VideoWallpaperView(configuration: configuration)
+        guard configuration != currentConfiguration, let container = window.contentView else {
+            return
+        }
+        currentConfiguration = configuration
+
+        let oldViews = container.subviews
+        let newView = VideoWallpaperView(configuration: configuration)
+        newView.frame = container.bounds
+        newView.alphaValue = 0
+        container.addSubview(newView)
+
+        // Crossfade so wallpaper switches don't hard-cut.
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.4
+            newView.animator().alphaValue = 1
+        }, completionHandler: {
+            Task { @MainActor in
+                oldViews.forEach { $0.removeFromSuperview() }
+            }
+        })
     }
 
     func close() {
