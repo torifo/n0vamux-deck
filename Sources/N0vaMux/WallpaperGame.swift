@@ -6,8 +6,35 @@ enum WallpaperGame: String, CaseIterable, Sendable {
     case genshin
     case starRail
     case zenless
+    case honkai3
+    case gakuen2
+    case themis
     case lumi
     case other
+
+    /// Authoritative mapping from the official catalog's `tags[].id`.
+    /// Confirmed against the live API (2026-07): 5=原神, 8=星穹铁道, 9=绝区零,
+    /// 4=崩坏3, 2=崩坏学园2, 1=未定事件簿, 3=yoyo鹿鸣.
+    static let officialTagIDs: [String: WallpaperGame] = [
+        "5": .genshin,
+        "8": .starRail,
+        "9": .zenless,
+        "4": .honkai3,
+        "2": .gakuen2,
+        "1": .themis,
+        "3": .lumi
+    ]
+
+    /// Fallback mapping from the official catalog's `author` field.
+    static let officialAuthors: [String: WallpaperGame] = [
+        "原神": .genshin,
+        "崩坏星穹铁道": .starRail,
+        "绝区零": .zenless,
+        "崩坏3": .honkai3,
+        "崩坏学园2": .gakuen2,
+        "未定事件簿": .themis,
+        "yoyo鹿鸣": .lumi
+    ]
 
     /// Classifies a wallpaper title into a game using known character and
     /// franchise keywords. The official "game" group mixes several HoYoverse
@@ -84,6 +111,12 @@ enum WallpaperGame: String, CaseIterable, Sendable {
             return "Honkai: Star Rail"
         case .zenless:
             return "Zenless Zone Zero"
+        case .honkai3:
+            return "Honkai Impact 3rd"
+        case .gakuen2:
+            return "Houkai Gakuen 2"
+        case .themis:
+            return "Tears of Themis"
         case .lumi:
             return "Lumi"
         case .other:
@@ -103,6 +136,12 @@ enum WallpaperGame: String, CaseIterable, Sendable {
             return "崩壊：スターレイル"
         case .zenless:
             return "ゼンレスゾーンゼロ"
+        case .honkai3:
+            return "崩壊3rd"
+        case .gakuen2:
+            return "崩壊学園2"
+        case .themis:
+            return "未定事件簿"
         case .lumi:
             return "Lumi"
         case .other:

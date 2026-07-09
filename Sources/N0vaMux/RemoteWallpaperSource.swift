@@ -1,25 +1,44 @@
 import AVFoundation
 import Foundation
+import ImageIO
 
 struct RemoteWallpaperItem: Equatable, Sendable {
     let id: String
     let title: String
     let game: WallpaperGame
     let source: RemoteWallpaperItemSource
+    var sizeBytes: Int? = nil
 }
 
 enum RemoteWallpaperItemSource: Equatable, Sendable {
     case legacyMirror(dataName: String, chunkCount: Int)
     case directVideo(URL)
     case officialNDF(URL)
+    case webImage(URL)
+    case webZip(URL)
 
     var url: URL? {
         switch self {
         case .legacyMirror:
             return nil
-        case .directVideo(let url), .officialNDF(let url):
+        case .directVideo(let url), .officialNDF(let url), .webImage(let url), .webZip(let url):
             return url
         }
+    }
+}
+
+final class LockedBox<Value>: @unchecked Sendable {
+    private var value: Value
+    private let lock = NSLock()
+
+    init(_ value: Value) {
+        self.value = value
+    }
+
+    func withLock<R>(_ body: (inout Value) -> R) -> R {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&value)
     }
 }
 
@@ -87,21 +106,13 @@ final class RemoteWallpaperSource: Sendable {
         "1641360568077_889": "22 サマープール - 夕暮れ"
     ]
 
-    // Group keys probed against the official API, in game-priority order.
-    // Only "game", "defaultGroup", and "lumi" are confirmed; the rest are
-    // candidates for Star Rail / Zenless Zone Zero groups. Keys that return
-    // items are logged on refresh so real keys can be promoted later.
+    // Confirmed official group keys (verified against the live API 2026-07).
+    // Per-item game classification comes from tags/author, not the group, so
+    // the group only provides a fallback default.
     private let officialGroups: [(key: String, game: WallpaperGame)] = [
         ("game", .other),
-        ("hkrpg", .starRail),
-        ("starrail", .starRail),
-        ("starRail", .starRail),
-        ("rpg", .starRail),
-        ("zzz", .zenless),
-        ("nap", .zenless),
-        ("zenless", .zenless),
-        ("lumi", .lumi),
-        ("defaultGroup", .other)
+        ("defaultGroup", .other),
+        ("lumi", .lumi)
     ]
 
     // Manual display-name overrides for official catalog items whose API
@@ -195,15 +206,82 @@ final class RemoteWallpaperSource: Sendable {
     func catalog() async throws -> [RemoteWallpaperItem] {
         let optionalOfficialItems = try? await officialCatalog()
         let optionalLegacyItems = try? await legacyCatalog()
+        let webItems = webCatalogItems()
 
-        guard optionalOfficialItems != nil || optionalLegacyItems != nil else {
+        guard optionalOfficialItems != nil || optionalLegacyItems != nil || !webItems.isEmpty else {
             throw RemoteWallpaperError.invalidResponse
         }
 
         let officialItems = optionalOfficialItems ?? []
         let legacyItems = optionalLegacyItems ?? []
         let officialIDs = Set(officialItems.map(\.id))
-        return officialItems + legacyItems.filter { !officialIDs.contains($0.id) }
+        return officialItems + webItems + legacyItems.filter { !officialIDs.contains($0.id) }
+    }
+
+    /// Fractional progress callback (0.0–1.0, or nil when total is unknown).
+    typealias ProgressHandler = @Sendable (Double?) -> Void
+
+    func download(_ item: RemoteWallpaperItem, to directory: URL, onProgress: ProgressHandler? = nil) async throws -> URL {
+        progressHandler.withLock { $0 = onProgress }
+        defer { progressHandler.withLock { $0 = nil } }
+        return try await download(item, to: directory)
+    }
+
+    private let progressHandler = LockedBox<ProgressHandler?>(nil)
+
+    /// Streams `url` to a temporary file, reporting fractional progress.
+    private func downloadToTemporaryFile(request: URLRequest, expectedSize: Int?) async throws -> URL {
+        let (bytes, response) = try await session.bytes(for: request)
+        try validate(response: response)
+
+        let totalBytes: Int64? = {
+            if response.expectedContentLength > 0 {
+                return response.expectedContentLength
+            }
+            if let expectedSize, expectedSize > 0 {
+                return Int64(expectedSize)
+            }
+            return nil
+        }()
+
+        let temporaryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("N0vaMuxDownload-\(UUID().uuidString)")
+        FileManager.default.createFile(atPath: temporaryURL.path, contents: nil)
+        let output = try FileHandle(forWritingTo: temporaryURL)
+        defer {
+            try? output.close()
+        }
+
+        var buffer = Data(capacity: 1 << 20)
+        var received: Int64 = 0
+        var lastReportedFraction = -1.0
+
+        for try await byte in bytes {
+            buffer.append(byte)
+            if buffer.count >= 1 << 20 {
+                try output.write(contentsOf: buffer)
+                received += Int64(buffer.count)
+                buffer.removeAll(keepingCapacity: true)
+
+                if let handler = progressHandler.withLock({ $0 }) {
+                    if let totalBytes {
+                        let fraction = Double(received) / Double(totalBytes)
+                        if fraction - lastReportedFraction >= 0.01 {
+                            lastReportedFraction = fraction
+                            handler(min(fraction, 1))
+                        }
+                    } else {
+                        handler(nil)
+                    }
+                }
+            }
+        }
+
+        if !buffer.isEmpty {
+            try output.write(contentsOf: buffer)
+        }
+        try output.close()
+        return temporaryURL
     }
 
     func download(_ item: RemoteWallpaperItem, to directory: URL) async throws -> URL {
@@ -214,6 +292,35 @@ final class RemoteWallpaperSource: Sendable {
             return try await downloadDirectVideo(item, from: url, to: directory)
         case .officialNDF(let url):
             return try await downloadOfficialNDF(item, from: url, to: directory)
+        case .webImage(let url):
+            return try await downloadWebImage(item, from: url, to: directory)
+        case .webZip(let url):
+            return try await downloadWebZip(item, from: url, to: directory)
+        }
+    }
+
+    /// Curated official web wallpapers (Genshin site news ZIPs, HoYoLAB posts)
+    /// as regular catalog items so they flow through the same UI.
+    func webCatalogItems() -> [RemoteWallpaperItem] {
+        GenshinWebWallpaperCatalog.entries.compactMap { entry in
+            guard let url = URL(string: entry.url) else {
+                return nil
+            }
+
+            let title: String
+            switch titleLanguage {
+            case .english:
+                title = entry.titleEnglish
+            case .japanese:
+                title = entry.titleJapanese.isEmpty ? entry.titleEnglish : entry.titleJapanese
+            }
+
+            return RemoteWallpaperItem(
+                id: "web:genshin:\(entry.url)",
+                title: title,
+                game: .genshin,
+                source: entry.kind == .zipArchive ? .webZip(url) : .webImage(url)
+            )
         }
     }
 
@@ -386,13 +493,40 @@ final class RemoteWallpaperSource: Sendable {
 
             let title = titleOverridesByID[id] ?? officialTitle(for: dictionary, game: game)
             let classificationText = officialClassificationText(for: dictionary, title: title)
+            // The catalog carries structured game info in tags/author; keyword
+            // classification is only the fallback for items without either.
+            let resolvedGame = officialGame(from: dictionary)
+                ?? WallpaperGame.classify(text: classificationText, defaultGame: game)
             return RemoteWallpaperItem(
                 id: id,
                 title: title,
-                game: WallpaperGame.classify(text: classificationText, defaultGame: game),
-                source: officialSource(for: videoURL)
+                game: resolvedGame,
+                source: officialSource(for: videoURL),
+                sizeBytes: officialSizeBytes(for: videoURL, in: dictionary)
             )
         }
+    }
+
+    /// Resolves the game from the catalog's structured metadata: tag IDs
+    /// first (stable numeric IDs), then the author name.
+    private func officialGame(from dictionary: [String: Any]) -> WallpaperGame? {
+        if let tags = dictionary["tags"] as? [[String: Any]] {
+            let tagGames = tags.compactMap { tag in
+                stringValue(for: "id", in: tag).flatMap { WallpaperGame.officialTagIDs[$0] }
+            }
+            for game in WallpaperGame.allCases where tagGames.contains(game) {
+                return game
+            }
+        }
+
+        if
+            let author = dictionary["author"] as? String,
+            let game = WallpaperGame.officialAuthors[author]
+        {
+            return game
+        }
+
+        return nil
     }
 
     private func officialWallpaperDictionaries(from object: Any) -> [[String: Any]] {
@@ -459,31 +593,68 @@ final class RemoteWallpaperSource: Sendable {
             }
         }
 
+        // sharpness_videos carries quality variants (Sp1920, Sp2K, ...);
+        // prefer the highest quality playable one.
         let videoArrays = ["mp4_videos", "sharpness_videos", "preview_videos"]
         for key in videoArrays {
             guard let array = dictionary[key] as? [Any] else {
                 continue
             }
 
+            var candidates: [(sharpness: String, url: URL)] = []
             for entry in array {
-                if
-                    let nested = entry as? [String: Any],
-                    let url = bestOfficialVideoURL(in: nested)
-                {
-                    return url
-                }
-
-                if
+                if let nested = entry as? [String: Any], let url = bestOfficialVideoURL(in: nested) {
+                    candidates.append((stringValue(for: "sharpness", in: nested) ?? "", url))
+                } else if
                     let value = entry as? String,
                     let url = URL(string: value),
                     isPlayableVideoURL(url)
                 {
-                    return url
+                    candidates.append(("", url))
                 }
+            }
+
+            if let best = candidates.max(by: { sharpnessRank($0.sharpness) < sharpnessRank($1.sharpness) }) {
+                return best.url
             }
         }
 
         return nil
+    }
+
+    /// Finds the byte size the catalog reports for the chosen video URL, so
+    /// the UI can warn about large downloads (official files run into the
+    /// hundreds of megabytes).
+    private func officialSizeBytes(for url: URL, in dictionary: [String: Any]) -> Int? {
+        for key in ["sharpness_videos", "preview_videos", "mp4_videos"] {
+            guard let array = dictionary[key] as? [Any] else {
+                continue
+            }
+            for entry in array {
+                guard
+                    let nested = entry as? [String: Any],
+                    stringValue(for: "video", in: nested) == url.absoluteString,
+                    let size = intValue(for: "size", in: nested)
+                else {
+                    continue
+                }
+                return size
+            }
+        }
+        return nil
+    }
+
+    private func sharpnessRank(_ sharpness: String) -> Int {
+        switch sharpness {
+        case "Sp4K":
+            return 4
+        case "Sp2K":
+            return 3
+        case "Sp1920":
+            return 2
+        default:
+            return sharpness.isEmpty ? 0 : 1
+        }
     }
 
     private func intValue(for key: String, in dictionary: [String: Any]) -> Int? {
@@ -750,8 +921,7 @@ final class RemoteWallpaperSource: Sendable {
             try FileManager.default.removeItem(at: temporaryURL)
         }
 
-        let (downloadedURL, response) = try await session.download(from: url)
-        try validate(response: response)
+        let downloadedURL = try await downloadToTemporaryFile(request: URLRequest(url: url), expectedSize: item.sizeBytes)
         try FileManager.default.moveItem(at: downloadedURL, to: temporaryURL)
         try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
         try validatePlayableVideo(at: destinationURL)
@@ -776,12 +946,105 @@ final class RemoteWallpaperSource: Sendable {
         request.setValue("N0vaDesktop/2.2.1.4", forHTTPHeaderField: "User-Agent")
         request.setValue("https://n0va.mihoyo.com/", forHTTPHeaderField: "Referer")
 
-        let (downloadedURL, response) = try await session.download(for: request)
-        try validate(response: response)
+        let downloadedURL = try await downloadToTemporaryFile(request: request, expectedSize: item.sizeBytes)
+        defer {
+            try? FileManager.default.removeItem(at: downloadedURL)
+        }
         try writeMP4NormalizingNDF(from: downloadedURL, to: temporaryURL)
         try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
         try validatePlayableVideo(at: destinationURL)
         return destinationURL
+    }
+
+    private func downloadWebImage(_ item: RemoteWallpaperItem, from url: URL, to directory: URL) async throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let extensionName = url.pathExtension.isEmpty ? "png" : url.pathExtension
+        let destinationURL = directory.appendingPathComponent("\(officialFilename(for: item)).\(extensionName)")
+
+        if FileManager.default.fileExists(atPath: destinationURL.path) {
+            return destinationURL
+        }
+
+        let (downloadedURL, response) = try await session.download(from: url)
+        try validate(response: response)
+        try FileManager.default.moveItem(at: downloadedURL, to: destinationURL)
+        return destinationURL
+    }
+
+    private func downloadWebZip(_ item: RemoteWallpaperItem, from url: URL, to directory: URL) async throws -> URL {
+        let extractionDirectory = directory.appendingPathComponent(officialFilename(for: item), isDirectory: true)
+
+        // Already extracted: reuse the best image from the previous run.
+        if
+            FileManager.default.fileExists(atPath: extractionDirectory.path),
+            let best = bestImageURL(in: extractionDirectory)
+        {
+            return best
+        }
+
+        let (downloadedURL, response) = try await session.download(from: url)
+        try validate(response: response)
+
+        try FileManager.default.createDirectory(at: extractionDirectory, withIntermediateDirectories: true)
+        let zipURL = extractionDirectory.appendingPathComponent("archive.zip")
+        if FileManager.default.fileExists(atPath: zipURL.path) {
+            try FileManager.default.removeItem(at: zipURL)
+        }
+        try FileManager.default.moveItem(at: downloadedURL, to: zipURL)
+        defer {
+            try? FileManager.default.removeItem(at: zipURL)
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        process.arguments = ["-x", "-k", zipURL.path, extractionDirectory.path]
+        try process.run()
+        process.waitUntilExit()
+
+        guard process.terminationStatus == 0, let best = bestImageURL(in: extractionDirectory) else {
+            throw RemoteWallpaperError.invalidVideo
+        }
+
+        return best
+    }
+
+    /// Picks the largest landscape image from an extracted wallpaper pack
+    /// (packs bundle desktop and mobile variants; desktop is what we want).
+    private func bestImageURL(in directory: URL) -> URL? {
+        guard
+            let enumerator = FileManager.default.enumerator(
+                at: directory,
+                includingPropertiesForKeys: [.isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            )
+        else {
+            return nil
+        }
+
+        var best: (url: URL, area: Int)?
+        for case let fileURL as URL in enumerator {
+            guard WallpaperMedia.imageExtensions.contains(fileURL.pathExtension.lowercased()) else {
+                continue
+            }
+
+            guard
+                let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil),
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                width >= height
+            else {
+                continue
+            }
+
+            let area = width * height
+            if best == nil || area > best!.area {
+                best = (fileURL, area)
+            }
+        }
+
+        return best?.url
     }
 
     private func writeMP4NormalizingNDF(from sourceURL: URL, to destinationURL: URL) throws {
