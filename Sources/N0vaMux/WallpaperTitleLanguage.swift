@@ -42,4 +42,29 @@ enum WallpaperTitleLanguage: String, CaseIterable, Sendable {
             return "引き伸ばし"
         }
     }
+
+    func alignmentTitle(for alignment: WallpaperAlignment) -> String {
+        switch (self, alignment) {
+        case (.english, .center):
+            return "Center"
+        case (.english, .left):
+            return "Left"
+        case (.english, .right):
+            return "Right"
+        case (.english, .top):
+            return "Top"
+        case (.english, .bottom):
+            return "Bottom"
+        case (.japanese, .center):
+            return "中央"
+        case (.japanese, .left):
+            return "左寄せ"
+        case (.japanese, .right):
+            return "右寄せ"
+        case (.japanese, .top):
+            return "上寄せ"
+        case (.japanese, .bottom):
+            return "下寄せ"
+        }
+    }
 }

@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController?
     private var wallpaperLibrary: WallpaperLibrary?
     private var remoteWallpaperSource: RemoteWallpaperSource?
+    private var sleepPreventionController: SleepPreventionController?
+    private var screenSaverModeController: ScreenSaverModeController?
     private let settings = AppSettings()
     private let lockScreenPosterExporter = LockScreenPosterExporter()
 
@@ -17,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let remoteWallpaperSource = RemoteWallpaperSource(titleLanguage: settings.titleLanguage)
         var configuration = AppConfiguration.parse(arguments: CommandLine.arguments)
         configuration.scalingMode = settings.scalingMode
+        configuration.alignment = settings.wallpaperAlignment
         if configuration.videoURL == nil {
             configuration.videoURL = existingURL(settings.globalVideoURL)
         }
@@ -28,11 +31,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             wallpapers: wallpaperLibrary.items(),
             remoteWallpapers: [],
             initialScalingMode: configuration.scalingMode,
+            initialAlignment: configuration.alignment,
+            favoriteCustomTitles: settings.favoriteCustomTitles,
             selectedShuffleChoiceIDs: settings.selectedShuffleChoiceIDs,
             favoriteChoiceIDs: settings.favoriteChoiceIDs,
             enabledGames: settings.enabledGames,
             titleLanguage: settings.titleLanguage,
             launchAtLoginEnabled: LoginItemController.isEnabled,
+            preventDisplaySleepOnPowerEnabled: settings.preventDisplaySleepOnPower,
+            autoLockScreenPosterEnabled: settings.autoLockScreenPoster,
+            screenSaverModeEnabled: settings.screenSaverMode,
             onSelectWallpaper: { [weak self, weak manager] item, screenNumber in
                 manager?.setVideoURL(item.url, for: screenNumber)
                 self?.saveVideoURL(item.url, for: screenNumber)
@@ -79,8 +87,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.settings.scalingMode = scalingMode
                 manager?.setScalingMode(scalingMode)
             },
+            onSetAlignment: { [weak self, weak manager] alignment in
+                self?.settings.wallpaperAlignment = alignment
+                manager?.setAlignment(alignment)
+            },
+            onUpdateFavoriteCustomTitles: { [weak self] titles in
+                self?.settings.favoriteCustomTitles = titles
+            },
             onToggleLaunchAtLogin: { [weak self] in
                 self?.toggleLaunchAtLogin()
+            },
+            onTogglePreventDisplaySleepOnPower: { [weak self] in
+                self?.togglePreventDisplaySleepOnPower()
+            },
+            onToggleAutoLockScreenPoster: { [weak self] in
+                self?.toggleAutoLockScreenPoster()
+            },
+            onToggleScreenSaverMode: { [weak self] in
+                self?.toggleScreenSaverMode()
             },
             onSetTitleLanguage: { [weak self] language in
                 self?.setTitleLanguage(language)
@@ -102,6 +126,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.applyDisplaySettings(to: manager)
             }
         )
+        let sleepPreventionController = SleepPreventionController(isEnabled: settings.preventDisplaySleepOnPower)
+        let screenSaverModeController = ScreenSaverModeController(
+            isEnabled: settings.screenSaverMode,
+            currentConfigurations: { [weak manager] in
+                manager?.currentScreenConfigurations() ?? []
+            }
+        )
         let monitor = ScreenTopologyMonitor { [weak self, weak manager, weak statusBarController] in
             guard let manager else {
                 return
@@ -118,11 +149,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusBarController = statusBarController
         self.wallpaperLibrary = wallpaperLibrary
         self.remoteWallpaperSource = remoteWallpaperSource
+        self.sleepPreventionController = sleepPreventionController
+        self.screenSaverModeController = screenSaverModeController
 
         applyDisplaySettings(to: manager)
         manager.syncWithCurrentScreens()
         monitor.start()
+        sleepPreventionController.startMonitoring()
+        screenSaverModeController.startMonitoring()
         refreshRemoteCatalog()
+        applyAutoLockScreenPosterIfEnabled()
     }
 
     private func refreshRemoteCatalog() {
@@ -138,6 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        screenSaverModeController?.stop()
+        sleepPreventionController?.stop()
         screenMonitor?.stop()
         windowManager?.closeAll()
         restoreOriginalDesktopPictures()
@@ -188,7 +226,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func selectRemoteWallpaper(_ item: RemoteWallpaperItem, for screenNumber: NSNumber?) {
-        statusBarController?.setRemoteDownloadState(title: item.title)
+        var statusTitle = item.title
+        if let sizeBytes = item.sizeBytes {
+            let formatted = ByteCountFormatter.string(fromByteCount: Int64(sizeBytes), countStyle: .file)
+            statusTitle += " (\(formatted))"
+        }
+        statusBarController?.setRemoteDownloadState(title: statusTitle)
         Task { @MainActor [weak self] in
             guard
                 let self,
@@ -199,12 +242,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             do {
-                let url = try await remoteWallpaperSource.download(item, to: wallpaperLibrary.remoteDownloadDirectory())
+                let progressTitle = statusTitle
+                let url = try await remoteWallpaperSource.download(
+                    item,
+                    to: wallpaperLibrary.remoteDownloadDirectory(),
+                    onProgress: { fraction in
+                        Task { @MainActor [weak self] in
+                            self?.statusBarController?.setRemoteDownloadProgress(title: progressTitle, fraction: fraction)
+                        }
+                    }
+                )
                 windowManager?.setVideoURL(url, for: screenNumber)
                 saveVideoURL(url, for: screenNumber)
                 statusBarController?.setWallpapers(wallpaperLibrary.items())
                 statusBarController?.clearRemoteDownloadState()
             } catch {
+                NSLog("N0vaMux: download failed for %@ (%@): %@", item.id, item.title, String(describing: error))
                 statusBarController?.setRemoteDownloadError(title: item.title)
             }
         }
@@ -275,8 +328,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func saveVideoURL(_ videoURL: URL, for screenNumber: NSNumber?) {
+        defer {
+            // Keep the lock screen poster in sync with wallpaper changes.
+            applyAutoLockScreenPosterIfEnabled()
+        }
+
         guard let screenNumber else {
             settings.globalVideoURL = videoURL
+            settings.clearAllDisplayVideoURLs()
             return
         }
 
@@ -300,6 +359,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             NSSound.beep()
         }
+    }
+
+    private func toggleAutoLockScreenPoster() {
+        let isEnabled = !settings.autoLockScreenPoster
+        settings.autoLockScreenPoster = isEnabled
+        statusBarController?.setAutoLockScreenPosterEnabled(isEnabled)
+        if isEnabled {
+            setLockScreenPoster()
+        }
+    }
+
+    private func applyAutoLockScreenPosterIfEnabled() {
+        guard settings.autoLockScreenPoster else {
+            return
+        }
+        setLockScreenPoster()
+    }
+
+    private func toggleScreenSaverMode() {
+        let isEnabled = !settings.screenSaverMode
+        settings.screenSaverMode = isEnabled
+        screenSaverModeController?.isEnabled = isEnabled
+        statusBarController?.setScreenSaverModeEnabled(isEnabled)
+    }
+
+    private func togglePreventDisplaySleepOnPower() {
+        let isEnabled = !settings.preventDisplaySleepOnPower
+        settings.preventDisplaySleepOnPower = isEnabled
+        sleepPreventionController?.isEnabled = isEnabled
+        statusBarController?.setPreventDisplaySleepOnPowerEnabled(isEnabled)
     }
 
     private func setTitleLanguage(_ language: WallpaperTitleLanguage) {

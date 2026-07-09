@@ -10,6 +10,11 @@ final class AppSettings {
         static let enabledGames = "enabledGames"
         static let originalDesktopImagePaths = "originalDesktopImagePaths"
         static let titleLanguage = "titleLanguage"
+        static let preventDisplaySleepOnPower = "preventDisplaySleepOnPower"
+        static let autoLockScreenPoster = "autoLockScreenPoster"
+        static let screenSaverMode = "screenSaverMode"
+        static let favoriteCustomTitles = "favoriteCustomTitles"
+        static let wallpaperAlignment = "wallpaperAlignment"
     }
 
     private let defaults: UserDefaults
@@ -90,6 +95,58 @@ final class AppSettings {
         }
     }
 
+    var preventDisplaySleepOnPower: Bool {
+        get {
+            defaults.bool(forKey: Key.preventDisplaySleepOnPower)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.preventDisplaySleepOnPower)
+        }
+    }
+
+    var autoLockScreenPoster: Bool {
+        get {
+            defaults.bool(forKey: Key.autoLockScreenPoster)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.autoLockScreenPoster)
+        }
+    }
+
+    var screenSaverMode: Bool {
+        get {
+            defaults.bool(forKey: Key.screenSaverMode)
+        }
+        set {
+            defaults.set(newValue, forKey: Key.screenSaverMode)
+        }
+    }
+
+    // User-chosen display names for favorited wallpapers, keyed by choice ID.
+    var favoriteCustomTitles: [String: String] {
+        get {
+            defaults.dictionary(forKey: Key.favoriteCustomTitles) as? [String: String] ?? [:]
+        }
+        set {
+            defaults.set(newValue, forKey: Key.favoriteCustomTitles)
+        }
+    }
+
+    var wallpaperAlignment: WallpaperAlignment {
+        get {
+            guard
+                let rawValue = defaults.string(forKey: Key.wallpaperAlignment),
+                let alignment = WallpaperAlignment(rawValue: rawValue)
+            else {
+                return .center
+            }
+            return alignment
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.wallpaperAlignment)
+        }
+    }
+
     // Original macOS desktop pictures, saved before Set Lock Screen Poster
     // overwrites them so they can be restored when the app quits.
     var originalDesktopImagePaths: [String: String] {
@@ -112,6 +169,10 @@ final class AppSettings {
         var paths = displayVideoPaths()
         paths[displayKey] = videoURL?.standardizedFileURL.path
         defaults.set(paths, forKey: Key.displayVideoPaths)
+    }
+
+    func clearAllDisplayVideoURLs() {
+        defaults.set([String: String](), forKey: Key.displayVideoPaths)
     }
 
     func clearVideoURL(forDisplayKey displayKey: String) {
