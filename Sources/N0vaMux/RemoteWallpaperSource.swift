@@ -62,6 +62,30 @@ final class RemoteWallpaperSource: Sendable {
         "1641360134894_714": "21 HoYoverse Cast - Moonlit Hall",
         "1641360568077_889": "22 Summer Pool - Sunset"
     ]
+    private let japaneseTitlesByLegacyID: [String: String] = [
+        "1641358824371_647": "01 胡桃 - 鬼火",
+        "1641358445915_88": "02 エウルア - 酒場のカウンター",
+        "1641358592619_256": "03 クレー - 読書部屋",
+        "1641358960412_21": "04 胡桃 - 霊の散歩",
+        "1641359023147_78": "05 胡桃 - ブー桃",
+        "1641359344912_637": "06 楓原万葉 & 北斗 - 港",
+        "1641359467217_339": "07 楓原万葉 - 紅葉の一戦",
+        "1641359631827_905": "08 珊瑚宮心海 & ゴロー - 作戦室",
+        "1641359743572_881": "09 珊瑚宮心海 - 海の宮殿",
+        "1641359852821_563": "10 鍾離 - 静かな書斎",
+        "1641359950893_350": "11 タルタリヤ・香菱・鍾離 - 食事の支度",
+        "1641363916955_657": "12 甘雨 - 璃月港の灯",
+        "1641362482608_358": "13 珊瑚宮心海 - 夜の璃月港",
+        "1642584550546_329": "14 鍾離 - 石林",
+        "1643340825146_924": "15 胡桃 - 山道",
+        "1642584842030_313": "16 クレー - 図書館",
+        "1646304397948_842": "17 刻晴 - 海灯祭",
+        "1647342225764_10": "18 原神キャスト - 祝祭",
+        "1647342617247_516": "19 原神オーケストラ - ステージ",
+        "1647343495012_936": "20 雷電将軍 - ティーブレイク",
+        "1641360134894_714": "21 HoYoverseキャスト - 月明かりの広間",
+        "1641360568077_889": "22 サマープール - 夕暮れ"
+    ]
 
     // Group keys probed against the official API, in game-priority order.
     // Only "game", "defaultGroup", and "lumi" are confirmed; the rest are
@@ -88,6 +112,45 @@ final class RemoteWallpaperSource: Sendable {
     // curated English -> Japanese layer so Japanese mode can still be useful
     // without falling back to Chinese.
     private let japaneseTitlesByEnglishTitle: [String: String] = [
+        "Evanescia": "エヴァネスシア",
+        "Silver Wolf LV.999": "銀狼 LV.999",
+        "So Laughed the Masses": "かくして衆生は笑った",
+        "Phantasmoon New Game": "ファンタスムーン・ニューゲーム",
+        "The Third Anniversary": "3周年",
+        "New: Eridan Sunset": "新・エリダンの日暮れ",
+        "Unraveled for Daybreak": "夜明けに捧ぐ暴走",
+        "Ashveil": "アッシュヴェイル",
+        "Champions Never Fall to the Past": "英雄は過去に倒れない",
+        "Sparxie": "スパークシー",
+        "Yao Guang": "爻光",
+        "Planarcadia": "プラナーケディア",
+        "No Aha at Full Moon": "満月に「愉悦」はなし",
+        "Encore for an Old Dream": "旧夢のアンコール",
+        "The Dahlia": "ダリア",
+        "Memories are the Prelude to Dreams": "記憶は夢の序章",
+        "To Be Fuel for the Night": "夜を灯す燃料に",
+        "Cyrene": "キュレネ",
+        "As We've Written": "私たちが記したように",
+        "As Tomorrow Became Yesterday": "明日が昨日になったとき",
+        "On the Precipice of the Abyss": "深淵の瀬戸際で",
+        "Krampus Compliance Authority": "クランプス・コンプライアンス機関",
+        "pre-research": "事前研究",
+        "Dan Heng • Permansor Terrae": "丹恒・騰荒",
+        "Evernight": "長夜月",
+        "Back to Earth in Evernight": "長夜に大地へ帰る",
+        "Memories of Dreams Bygone": "過ぎ去った夢の記憶",
+        "Spook Shack": "怪談小屋",
+        "Wintery Wishes": "冬の願い",
+        "9th Anniversary": "9周年",
+        "Love Elf❤": "ラブエルフ❤",
+        "Before Their Deaths": "彼らの死の前に",
+        "Floral Voyage Into the Unknown": "未知への花の旅",
+        "Do Not Go Gentle Into That Good Night": "穏やかにその良き夜へ入るな",
+        "Spring Missive": "春の便り",
+        "For the Sun is Set to Die": "太陽は沈み、死にゆく",
+        "Tales of Midsummer Dreams": "真夏の夢物語",
+        "The Impending Crash of Waves": "押し寄せる波音",
+        "A Day With Yunkui Summit": "雲岿山での一日",
         "Night of Dice-Twirling Musings": "サイコロが巡る夜の随想",
         "Night of Gentle Lamplight": "やさしい灯火の夜",
         "Breath of All-Cleansing Rain": "すべてを洗う雨の息吹",
@@ -178,11 +241,20 @@ final class RemoteWallpaperSource: Sendable {
                 // Every curated legacy mirror entry is Genshin content today.
                 return RemoteWallpaperItem(
                     id: key,
-                    title: titlesByID[key] ?? String(format: "%02d N0va Desktop - %@", index + 1, key),
+                    title: legacyTitle(for: key, index: index),
                     game: .genshin,
                     source: .legacyMirror(dataName: dataName, chunkCount: chunkCount)
                 )
             }
+    }
+
+    private func legacyTitle(for key: String, index: Int) -> String {
+        switch titleLanguage {
+        case .english:
+            return titlesByID[key] ?? String(format: "%02d N0va Desktop - %@", index + 1, key)
+        case .japanese:
+            return japaneseTitlesByLegacyID[key] ?? titlesByID[key] ?? String(format: "%02d N0va Desktop - %@", index + 1, key)
+        }
     }
 
     private func officialCatalog() async throws -> [RemoteWallpaperItem] {

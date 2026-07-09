@@ -49,6 +49,43 @@ private enum ShuffleSource {
     case game(WallpaperGame)
 }
 
+private enum MenuText {
+    case allDisplaysWallpaper
+    case perDisplayWallpapers
+    case shuffle
+    case favorites
+    case games
+    case language
+    case refreshCatalog
+    case playVideoOnce
+    case addVideosToLibrary
+    case openWallpaperFolder
+    case setLockScreenPoster
+    case resyncDisplays
+    case quit
+    case localVideos
+    case loadingCatalog
+    case noDisplays
+    case useGlobalWallpaper
+    case favoriteWallpapers
+    case selectedPool
+    case noWallpapersAvailable
+    case showWallpapersFrom
+    case noFavoritesYet
+    case manageFavorites
+    case shuffleAll
+    case shuffleSelected
+    case shuffleFavorites
+    case scaling
+    case launchAtLogin
+    case mainDisplay
+    case display
+    case downloading
+    case downloadFailed
+    case catalogLoadFailed
+    case refreshingCatalog
+}
+
 @MainActor
 final class StatusBarController {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -151,7 +188,7 @@ final class StatusBarController {
     }
 
     func setRemoteDownloadState(title: String) {
-        remoteStatusTitle = "Downloading \(title)..."
+        remoteStatusTitle = "\(text(.downloading)) \(title)..."
         rebuildWallpapersMenu()
     }
 
@@ -161,17 +198,17 @@ final class StatusBarController {
     }
 
     func setRemoteDownloadError(title: String) {
-        remoteStatusTitle = "Download failed: \(title)"
+        remoteStatusTitle = "\(text(.downloadFailed)): \(title)"
         rebuildWallpapersMenu()
     }
 
     func setRemoteCatalogError() {
-        remoteStatusTitle = "Failed to load N0va Desktop wallpapers"
+        remoteStatusTitle = text(.catalogLoadFailed)
         rebuildWallpapersMenu()
     }
 
     func setRemoteCatalogLoading() {
-        remoteStatusTitle = "Refreshing wallpaper catalog..."
+        remoteStatusTitle = text(.refreshingCatalog)
         rebuildWallpapersMenu()
     }
 
@@ -185,6 +222,13 @@ final class StatusBarController {
     }
 
     private func configure(wallpapers: [WallpaperItem], remoteWallpapers: [RemoteWallpaperItem]) {
+        scalingItems.removeAll()
+        wallpapersMenu.title = text(.allDisplaysWallpaper)
+        displaysMenu.title = text(.perDisplayWallpapers)
+        shuffleMenu.title = text(.shuffle)
+        favoritesMenu.title = text(.favorites)
+        gamesMenu.title = text(.games)
+        languageMenu.title = text(.language)
         item.length = NSStatusItem.squareLength
         if let icon = Self.statusBarIcon() {
             item.button?.image = icon
@@ -195,35 +239,35 @@ final class StatusBarController {
         item.button?.toolTip = "N0vaMux Deck"
 
         let menu = NSMenu()
-        let wallpapersItem = NSMenuItem(title: "All Displays Wallpaper", action: nil, keyEquivalent: "")
+        let wallpapersItem = NSMenuItem(title: text(.allDisplaysWallpaper), action: nil, keyEquivalent: "")
         wallpapersItem.submenu = wallpapersMenu
         menu.addItem(wallpapersItem)
-        let displaysItem = NSMenuItem(title: "Per-Display Wallpapers", action: nil, keyEquivalent: "")
+        let displaysItem = NSMenuItem(title: text(.perDisplayWallpapers), action: nil, keyEquivalent: "")
         displaysItem.submenu = displaysMenu
         menu.addItem(displaysItem)
-        let shuffleItem = NSMenuItem(title: "Shuffle", action: nil, keyEquivalent: "")
+        let shuffleItem = NSMenuItem(title: text(.shuffle), action: nil, keyEquivalent: "")
         shuffleItem.submenu = shuffleMenu
         menu.addItem(shuffleItem)
-        let favoritesItem = NSMenuItem(title: "Favorites", action: nil, keyEquivalent: "")
+        let favoritesItem = NSMenuItem(title: text(.favorites), action: nil, keyEquivalent: "")
         favoritesItem.submenu = favoritesMenu
         menu.addItem(favoritesItem)
-        let gamesItem = NSMenuItem(title: "Games", action: nil, keyEquivalent: "")
+        let gamesItem = NSMenuItem(title: text(.games), action: nil, keyEquivalent: "")
         gamesItem.submenu = gamesMenu
         menu.addItem(gamesItem)
-        let languageItem = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
+        let languageItem = NSMenuItem(title: text(.language), action: nil, keyEquivalent: "")
         languageItem.submenu = languageMenu
         menu.addItem(languageItem)
-        menu.addItem(NSMenuItem(title: "Refresh Wallpaper Catalog", action: #selector(refreshRemoteCatalog), keyEquivalent: "u"))
+        menu.addItem(NSMenuItem(title: text(.refreshCatalog), action: #selector(refreshRemoteCatalog), keyEquivalent: "u"))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Play Video Once...", action: #selector(openVideo), keyEquivalent: "o"))
-        menu.addItem(NSMenuItem(title: "Add Videos to Library...", action: #selector(importVideos), keyEquivalent: "i"))
-        menu.addItem(NSMenuItem(title: "Open Wallpaper Folder", action: #selector(openWallpaperFolder), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Set Lock Screen Poster", action: #selector(setLockScreenPoster), keyEquivalent: "l"))
+        menu.addItem(NSMenuItem(title: text(.playVideoOnce), action: #selector(openVideo), keyEquivalent: "o"))
+        menu.addItem(NSMenuItem(title: text(.addVideosToLibrary), action: #selector(importVideos), keyEquivalent: "i"))
+        menu.addItem(NSMenuItem(title: text(.openWallpaperFolder), action: #selector(openWallpaperFolder), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: text(.setLockScreenPoster), action: #selector(setLockScreenPoster), keyEquivalent: "l"))
         menu.addItem(scalingMenuItem())
         menu.addItem(launchAtLoginMenuItem())
-        menu.addItem(NSMenuItem(title: "Resync Displays", action: #selector(resyncDisplays), keyEquivalent: "r"))
+        menu.addItem(NSMenuItem(title: text(.resyncDisplays), action: #selector(resyncDisplays), keyEquivalent: "r"))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit N0vaMux", action: #selector(quit), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: text(.quit), action: #selector(quit), keyEquivalent: "q"))
 
         for item in menu.items {
             item.target = self
@@ -285,15 +329,16 @@ final class StatusBarController {
 
             let choices = wallpapers.map(WallpaperChoice.remote)
             if choices.count > 10 {
-                let gameItem = NSMenuItem(title: game.displayName, action: nil, keyEquivalent: "")
-                let submenu = NSMenu(title: game.displayName)
+                let gameName = game.displayName(language: currentTitleLanguage)
+                let gameItem = NSMenuItem(title: gameName, action: nil, keyEquivalent: "")
+                let submenu = NSMenu(title: gameName)
                 for choice in choices {
                     submenu.addItem(makeItem(choice))
                 }
                 gameItem.submenu = submenu
                 menu.addItem(gameItem)
             } else {
-                addDisabledItem(title: game.displayName, to: menu)
+                addDisabledItem(title: game.displayName(language: currentTitleLanguage), to: menu)
                 for choice in choices {
                     menu.addItem(makeItem(choice))
                 }
@@ -304,7 +349,7 @@ final class StatusBarController {
             if !isFirstSection {
                 menu.addItem(.separator())
             }
-            addDisabledItem(title: "Local Videos", to: menu)
+            addDisabledItem(title: text(.localVideos), to: menu)
             for wallpaper in localWallpapers {
                 menu.addItem(makeItem(.local(wallpaper)))
             }
@@ -321,7 +366,7 @@ final class StatusBarController {
         }
 
         if remoteWallpapers.isEmpty {
-            addDisabledItem(title: "Loading N0va Desktop wallpapers...", to: wallpapersMenu)
+            addDisabledItem(title: text(.loadingCatalog), to: wallpapersMenu)
             if !localWallpapers.isEmpty {
                 wallpapersMenu.addItem(.separator())
             }
@@ -353,7 +398,7 @@ final class StatusBarController {
 
         let screens = NSScreen.screens
         guard !screens.isEmpty else {
-            addDisabledItem(title: "No displays", to: displaysMenu)
+            addDisabledItem(title: text(.noDisplays), to: displaysMenu)
             return
         }
 
@@ -371,7 +416,7 @@ final class StatusBarController {
     private func displayMenu(for screenNumber: NSNumber) -> NSMenu {
         let menu = NSMenu()
 
-        let useGlobal = NSMenuItem(title: "Use Global Wallpaper", action: #selector(clearDisplayWallpaper(_:)), keyEquivalent: "")
+        let useGlobal = NSMenuItem(title: text(.useGlobalWallpaper), action: #selector(clearDisplayWallpaper(_:)), keyEquivalent: "")
         useGlobal.representedObject = screenNumber
         useGlobal.target = self
         menu.addItem(useGlobal)
@@ -385,7 +430,7 @@ final class StatusBarController {
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         if !favoriteChoices.isEmpty {
             menu.addItem(.separator())
-            addDisabledItem(title: "Favorite Wallpapers", to: menu)
+            addDisabledItem(title: text(.favoriteWallpapers), to: menu)
             for choice in favoriteChoices {
                 let item = NSMenuItem(title: choice.title, action: #selector(selectDisplayWallpaper(_:)), keyEquivalent: "")
                 item.representedObject = DisplayWallpaperSelection(screenNumber: screenNumber, choiceID: choice.id)
@@ -409,11 +454,11 @@ final class StatusBarController {
         addShuffleItems(to: shuffleMenu, screenNumber: nil)
 
         shuffleMenu.addItem(.separator())
-        let poolMenuItem = NSMenuItem(title: "Selected Pool", action: nil, keyEquivalent: "")
-        let poolMenu = NSMenu(title: "Selected Pool")
+        let poolMenuItem = NSMenuItem(title: text(.selectedPool), action: nil, keyEquivalent: "")
+        let poolMenu = NSMenu(title: text(.selectedPool))
 
         if visibleChoices.isEmpty {
-            addDisabledItem(title: "No wallpapers available", to: poolMenu)
+            addDisabledItem(title: text(.noWallpapersAvailable), to: poolMenu)
         } else {
             addWallpaperSections(to: poolMenu) { choice in
                 let item = NSMenuItem(title: choice.title, action: #selector(self.toggleShuffleChoice(_:)), keyEquivalent: "")
@@ -430,11 +475,12 @@ final class StatusBarController {
 
     private func rebuildGamesMenu() {
         gamesMenu.removeAllItems()
-        addDisabledItem(title: "Show Wallpapers From", to: gamesMenu)
+        addDisabledItem(title: text(.showWallpapersFrom), to: gamesMenu)
 
         for game in WallpaperGame.allCases {
             let count = remoteWallpapers.filter { $0.game == game }.count
-            let title = count > 0 ? "\(game.displayName) (\(count))" : game.displayName
+            let gameName = game.displayName(language: currentTitleLanguage)
+            let title = count > 0 ? "\(gameName) (\(count))" : gameName
             let item = NSMenuItem(title: title, action: #selector(toggleGame(_:)), keyEquivalent: "")
             item.representedObject = game.rawValue
             item.target = self
@@ -448,7 +494,7 @@ final class StatusBarController {
         titleLanguageItems.removeAll()
 
         for language in WallpaperTitleLanguage.allCases {
-            let item = NSMenuItem(title: language.displayName, action: #selector(setTitleLanguage(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: language.displayName(in: currentTitleLanguage), action: #selector(setTitleLanguage(_:)), keyEquivalent: "")
             item.representedObject = language.rawValue
             item.target = self
             item.state = language == currentTitleLanguage ? .on : .off
@@ -469,9 +515,9 @@ final class StatusBarController {
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
 
         if favoriteChoices.isEmpty {
-            addDisabledItem(title: "No favorites yet", to: favoritesMenu)
+            addDisabledItem(title: text(.noFavoritesYet), to: favoritesMenu)
         } else {
-            addDisabledItem(title: "Favorite Wallpapers", to: favoritesMenu)
+            addDisabledItem(title: text(.favoriteWallpapers), to: favoritesMenu)
             for choice in favoriteChoices {
                 let item = NSMenuItem(title: choice.title, action: #selector(selectFavoriteWallpaper(_:)), keyEquivalent: "")
                 item.representedObject = choice.id
@@ -481,10 +527,10 @@ final class StatusBarController {
         }
 
         favoritesMenu.addItem(.separator())
-        let manageItem = NSMenuItem(title: "Manage Favorites", action: nil, keyEquivalent: "")
-        let manageMenu = NSMenu(title: "Manage Favorites")
+        let manageItem = NSMenuItem(title: text(.manageFavorites), action: nil, keyEquivalent: "")
+        let manageMenu = NSMenu(title: text(.manageFavorites))
         if visibleChoices.isEmpty {
-            addDisabledItem(title: "No wallpapers available", to: manageMenu)
+            addDisabledItem(title: text(.noWallpapersAvailable), to: manageMenu)
         } else {
             addWallpaperSections(to: manageMenu) { choice in
                 let item = NSMenuItem(title: choice.title, action: #selector(self.toggleFavoriteChoice(_:)), keyEquivalent: "")
@@ -499,13 +545,13 @@ final class StatusBarController {
     }
 
     private func addShuffleItems(to menu: NSMenu, screenNumber: NSNumber?) {
-        let all = NSMenuItem(title: "Shuffle All", action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
+        let all = NSMenuItem(title: text(.shuffleAll), action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
         all.representedObject = DisplayShuffleSelection(screenNumber: screenNumber, source: .all)
         all.target = self
         all.isEnabled = !visibleChoices.isEmpty
         menu.addItem(all)
 
-        let selected = NSMenuItem(title: "Shuffle Selected", action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
+        let selected = NSMenuItem(title: text(.shuffleSelected), action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
         selected.representedObject = DisplayShuffleSelection(screenNumber: screenNumber, source: .selected)
         selected.target = self
         selected.isEnabled = !selectedShuffleChoiceIDs.isEmpty
@@ -514,7 +560,7 @@ final class StatusBarController {
         addShuffleFavoritesItem(to: menu, screenNumber: screenNumber)
 
         for game in WallpaperGame.allCases where !visibleRemoteWallpapers(for: game).isEmpty {
-            let item = NSMenuItem(title: "Shuffle \(game.displayName)", action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: "\(text(.shuffle)) \(game.displayName(language: currentTitleLanguage))", action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
             item.representedObject = DisplayShuffleSelection(screenNumber: screenNumber, source: .game(game))
             item.target = self
             menu.addItem(item)
@@ -522,7 +568,7 @@ final class StatusBarController {
     }
 
     private func addShuffleFavoritesItem(to menu: NSMenu, screenNumber: NSNumber?) {
-        let favorites = NSMenuItem(title: "Shuffle Favorites", action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
+        let favorites = NSMenuItem(title: text(.shuffleFavorites), action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
         favorites.representedObject = DisplayShuffleSelection(screenNumber: screenNumber, source: .favorites)
         favorites.target = self
         favorites.isEnabled = !favoriteChoiceIDs.isEmpty
@@ -535,12 +581,85 @@ final class StatusBarController {
         menu.addItem(item)
     }
 
+    private func text(_ key: MenuText) -> String {
+        switch (currentTitleLanguage, key) {
+        case (.english, .allDisplaysWallpaper): return "All Displays Wallpaper"
+        case (.japanese, .allDisplaysWallpaper): return "全ディスプレイの壁紙"
+        case (.english, .perDisplayWallpapers): return "Per-Display Wallpapers"
+        case (.japanese, .perDisplayWallpapers): return "ディスプレイごとの壁紙"
+        case (.english, .shuffle): return "Shuffle"
+        case (.japanese, .shuffle): return "シャッフル"
+        case (.english, .favorites): return "Favorites"
+        case (.japanese, .favorites): return "お気に入り"
+        case (.english, .games): return "Games"
+        case (.japanese, .games): return "ゲーム"
+        case (.english, .language): return "Language"
+        case (.japanese, .language): return "言語"
+        case (.english, .refreshCatalog): return "Refresh Wallpaper Catalog"
+        case (.japanese, .refreshCatalog): return "壁紙カタログを更新"
+        case (.english, .playVideoOnce): return "Play Video Once..."
+        case (.japanese, .playVideoOnce): return "動画を一度だけ再生..."
+        case (.english, .addVideosToLibrary): return "Add Videos to Library..."
+        case (.japanese, .addVideosToLibrary): return "動画をライブラリに追加..."
+        case (.english, .openWallpaperFolder): return "Open Wallpaper Folder"
+        case (.japanese, .openWallpaperFolder): return "壁紙フォルダを開く"
+        case (.english, .setLockScreenPoster): return "Set Lock Screen Poster"
+        case (.japanese, .setLockScreenPoster): return "ロック画面ポスターを設定"
+        case (.english, .resyncDisplays): return "Resync Displays"
+        case (.japanese, .resyncDisplays): return "ディスプレイを再同期"
+        case (.english, .quit): return "Quit N0vaMux"
+        case (.japanese, .quit): return "N0vaMux を終了"
+        case (.english, .localVideos): return "Local Videos"
+        case (.japanese, .localVideos): return "ローカル動画"
+        case (.english, .loadingCatalog): return "Loading N0va Desktop wallpapers..."
+        case (.japanese, .loadingCatalog): return "N0va Desktop 壁紙を読み込み中..."
+        case (.english, .noDisplays): return "No displays"
+        case (.japanese, .noDisplays): return "ディスプレイがありません"
+        case (.english, .useGlobalWallpaper): return "Use Global Wallpaper"
+        case (.japanese, .useGlobalWallpaper): return "全体設定の壁紙を使う"
+        case (.english, .favoriteWallpapers): return "Favorite Wallpapers"
+        case (.japanese, .favoriteWallpapers): return "お気に入りの壁紙"
+        case (.english, .selectedPool): return "Selected Pool"
+        case (.japanese, .selectedPool): return "選択済みプール"
+        case (.english, .noWallpapersAvailable): return "No wallpapers available"
+        case (.japanese, .noWallpapersAvailable): return "利用できる壁紙がありません"
+        case (.english, .showWallpapersFrom): return "Show Wallpapers From"
+        case (.japanese, .showWallpapersFrom): return "表示する壁紙"
+        case (.english, .noFavoritesYet): return "No favorites yet"
+        case (.japanese, .noFavoritesYet): return "お気に入りはまだありません"
+        case (.english, .manageFavorites): return "Manage Favorites"
+        case (.japanese, .manageFavorites): return "お気に入りを管理"
+        case (.english, .shuffleAll): return "Shuffle All"
+        case (.japanese, .shuffleAll): return "すべてからシャッフル"
+        case (.english, .shuffleSelected): return "Shuffle Selected"
+        case (.japanese, .shuffleSelected): return "選択済みからシャッフル"
+        case (.english, .shuffleFavorites): return "Shuffle Favorites"
+        case (.japanese, .shuffleFavorites): return "お気に入りからシャッフル"
+        case (.english, .scaling): return "Scaling"
+        case (.japanese, .scaling): return "表示方法"
+        case (.english, .launchAtLogin): return "Launch at Login"
+        case (.japanese, .launchAtLogin): return "ログイン時に起動"
+        case (.english, .mainDisplay): return "Main Display"
+        case (.japanese, .mainDisplay): return "メインディスプレイ"
+        case (.english, .display): return "Display"
+        case (.japanese, .display): return "ディスプレイ"
+        case (.english, .downloading): return "Downloading"
+        case (.japanese, .downloading): return "ダウンロード中"
+        case (.english, .downloadFailed): return "Download failed"
+        case (.japanese, .downloadFailed): return "ダウンロード失敗"
+        case (.english, .catalogLoadFailed): return "Failed to load N0va Desktop wallpapers"
+        case (.japanese, .catalogLoadFailed): return "N0va Desktop 壁紙を読み込めませんでした"
+        case (.english, .refreshingCatalog): return "Refreshing wallpaper catalog..."
+        case (.japanese, .refreshingCatalog): return "壁紙カタログを更新中..."
+        }
+    }
+
     private func scalingMenuItem() -> NSMenuItem {
-        let parent = NSMenuItem(title: "Scaling", action: nil, keyEquivalent: "")
-        let submenu = NSMenu(title: "Scaling")
+        let parent = NSMenuItem(title: text(.scaling), action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: text(.scaling))
 
         for mode in WallpaperScalingMode.allCases {
-            let item = NSMenuItem(title: mode.menuTitle, action: #selector(setScalingMode(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: currentTitleLanguage.scalingTitle(for: mode), action: #selector(setScalingMode(_:)), keyEquivalent: "")
             item.representedObject = mode.rawValue
             item.target = self
             submenu.addItem(item)
@@ -552,7 +671,7 @@ final class StatusBarController {
     }
 
     private func launchAtLoginMenuItem() -> NSMenuItem {
-        let item = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        let item = NSMenuItem(title: text(.launchAtLogin), action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
         item.target = self
         item.state = launchAtLoginEnabled ? .on : .off
         launchAtLoginItem = item
@@ -731,7 +850,7 @@ final class StatusBarController {
         }
 
         currentTitleLanguage = language
-        rebuildLanguageMenu()
+        configure(wallpapers: localWallpapers, remoteWallpapers: remoteWallpapers)
         onSetTitleLanguage(language)
     }
 
@@ -752,7 +871,7 @@ final class StatusBarController {
     private func displayTitle(for screen: NSScreen, index: Int) -> String {
         let frame = screen.frame
         let size = "\(Int(frame.width))x\(Int(frame.height))"
-        let role = screen == NSScreen.main ? "Main Display" : "Display"
+        let role = screen == NSScreen.main ? text(.mainDisplay) : text(.display)
         return "\(role) \(index + 1) - \(size)"
     }
 

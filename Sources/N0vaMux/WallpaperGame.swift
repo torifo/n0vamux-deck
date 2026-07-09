@@ -79,6 +79,25 @@ enum WallpaperGame: String, CaseIterable, Sendable {
     var displayName: String {
         switch self {
         case .genshin:
+            return "Genshin Impact"
+        case .starRail:
+            return "Honkai: Star Rail"
+        case .zenless:
+            return "Zenless Zone Zero"
+        case .lumi:
+            return "Lumi"
+        case .other:
+            return "Other"
+        }
+    }
+
+    func displayName(language: WallpaperTitleLanguage) -> String {
+        guard language == .japanese else {
+            return displayName
+        }
+
+        switch self {
+        case .genshin:
             return "原神"
         case .starRail:
             return "崩壊：スターレイル"
