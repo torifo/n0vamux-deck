@@ -42,15 +42,16 @@ Runtime controls are available from the `N0vaMux` menu bar item:
 - Play Video Once...
 - Add Videos to Library...
 - Open Wallpaper Folder
-- Scaling: Fill / Fit / Stretch
+- Set Lock Screen Poster
+- Scaling: Center Crop / Fit / Stretch
 - Resync Displays
 - Quit N0vaMux
 
 ## Wallpaper Library
 
-N0vaMux first tries the official China N0va Desktop catalog, then falls back to the older N0vaMacConfig-compatible mirror. Use `Wallpapers` from the menu bar to download and select supported MP4 wallpapers without preparing a local video first.
+N0vaMux first tries the official China N0va Desktop catalog, then falls back to the older N0vaMacConfig-compatible mirror. Use `Wallpapers` from the menu bar to download and select supported wallpapers without preparing a local video first.
 
-The official source includes some non-MP4 assets used by the Windows client, such as USM packages. The current AVFoundation renderer only lists playable video URLs for now. Downloaded and user-imported videos are stored locally:
+The official source publishes N0va-wrapped `.ndf` videos as well as some non-MP4 assets used by the Windows client, such as USM packages. N0vaMux normalizes playable `.ndf` video files to local `.mp4` files for AVFoundation. Downloaded and user-imported videos are stored locally:
 
 ```text
 ~/Movies/N0vaMux Deck
@@ -64,6 +65,10 @@ The official source includes some non-MP4 assets used by the Windows client, suc
 ```
 
 Use `Per-Display Wallpapers` to assign a different wallpaper to each connected monitor. Use `Refresh Wallpaper Catalog` after the official catalog changes. Use `Shuffle` to randomize from every available wallpaper, or check items in `Shuffle > Selected Pool` and then choose `Shuffle Selected`.
+
+## Lock Screen Posters
+
+macOS does not allow this AppKit wallpaper window to run on top of the secure lock screen. `Set Lock Screen Poster` captures a still frame from the current wallpaper for each display, center-crops it to that display, saves it under `~/Library/Application Support/N0vaMux Deck/Lock Screen Posters`, and sets it as the macOS desktop picture. On macOS configurations where the lock screen follows the desktop picture, this gives the lock screen the same N0vaMux mood even though the live video itself remains a desktop-session feature.
 
 ## Design
 

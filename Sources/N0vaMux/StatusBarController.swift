@@ -43,6 +43,7 @@ final class StatusBarController {
     private let onOpenVideo: () -> Void
     private let onImportVideos: () -> Void
     private let onOpenWallpaperFolder: () -> Void
+    private let onSetLockScreenPoster: () -> Void
     private let onRefreshRemoteCatalog: () -> Void
     private let onSetScalingMode: (WallpaperScalingMode) -> Void
     private let onResync: () -> Void
@@ -68,6 +69,7 @@ final class StatusBarController {
         onOpenVideo: @escaping () -> Void,
         onImportVideos: @escaping () -> Void,
         onOpenWallpaperFolder: @escaping () -> Void,
+        onSetLockScreenPoster: @escaping () -> Void,
         onRefreshRemoteCatalog: @escaping () -> Void,
         onSetScalingMode: @escaping (WallpaperScalingMode) -> Void,
         onResync: @escaping () -> Void
@@ -80,6 +82,7 @@ final class StatusBarController {
         self.onOpenVideo = onOpenVideo
         self.onImportVideos = onImportVideos
         self.onOpenWallpaperFolder = onOpenWallpaperFolder
+        self.onSetLockScreenPoster = onSetLockScreenPoster
         self.onRefreshRemoteCatalog = onRefreshRemoteCatalog
         self.onSetScalingMode = onSetScalingMode
         self.onResync = onResync
@@ -151,6 +154,7 @@ final class StatusBarController {
         menu.addItem(NSMenuItem(title: "Play Video Once...", action: #selector(openVideo), keyEquivalent: "o"))
         menu.addItem(NSMenuItem(title: "Add Videos to Library...", action: #selector(importVideos), keyEquivalent: "i"))
         menu.addItem(NSMenuItem(title: "Open Wallpaper Folder", action: #selector(openWallpaperFolder), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Set Lock Screen Poster", action: #selector(setLockScreenPoster), keyEquivalent: "l"))
         menu.addItem(scalingMenuItem())
         menu.addItem(NSMenuItem(title: "Resync Displays", action: #selector(resyncDisplays), keyEquivalent: "r"))
         menu.addItem(.separator())
@@ -420,6 +424,10 @@ final class StatusBarController {
 
     @objc private func openWallpaperFolder() {
         onOpenWallpaperFolder()
+    }
+
+    @objc private func setLockScreenPoster() {
+        onSetLockScreenPoster()
     }
 
     @objc private func refreshRemoteCatalog() {

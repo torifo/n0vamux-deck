@@ -42,15 +42,16 @@ cd n0vamux-deck
 - Play Video Once...
 - Add Videos to Library...
 - Open Wallpaper Folder
-- Scaling: Fill / Fit / Stretch
+- Set Lock Screen Poster
+- Scaling: Center Crop / Fit / Stretch
 - Resync Displays
 - Quit N0vaMux
 
 ## 壁紙ライブラリ
 
-N0vaMux は、まず中国版 N0va Desktop の公式カタログを読み込み、失敗した場合は元の N0vaMacConfig 互換の旧ミラーにフォールバックします。メニューバーの `Wallpapers` から、ローカル動画を事前に用意せずに対応済みの MP4 壁紙をダウンロードして選択できます。
+N0vaMux は、まず中国版 N0va Desktop の公式カタログを読み込み、失敗した場合は元の N0vaMacConfig 互換の旧ミラーにフォールバックします。メニューバーの `Wallpapers` から、ローカル動画を事前に用意せずに対応済みの壁紙をダウンロードして選択できます。
 
-公式ソースには、Windows 版クライアントが使う USM パッケージなど、MP4 ではない素材も含まれます。現在の AVFoundation レンダラーでは、再生可能な動画 URL が見つかった項目だけを表示します。ダウンロード済み、またはユーザーが取り込んだ動画はローカルに保存されます：
+公式ソースには、N0va 用にラップされた `.ndf` 動画や、Windows 版クライアントが使う USM パッケージなど、MP4 ではない素材も含まれます。N0vaMux は、AVFoundation で再生できる `.ndf` 動画をローカルの `.mp4` として正規化して保存します。ダウンロード済み、またはユーザーが取り込んだ動画はローカルに保存されます：
 
 ```text
 ~/Movies/N0vaMux Deck
@@ -64,6 +65,10 @@ N0vaMux は、まず中国版 N0va Desktop の公式カタログを読み込み�
 ```
 
 ディスプレイごとに別の壁紙を使いたい場合は `Per-Display Wallpapers` から対象ディスプレイを選びます。公式カタログの更新を取り込みたいときは `Refresh Wallpaper Catalog` を使います。シャッフルは `Shuffle` から実行でき、全壁紙からランダムに選ぶか、`Shuffle > Selected Pool` でチェックした壁紙だけから選べます。
+
+## ロック画面ポスター
+
+macOS の安全なロック画面には、この AppKit 製の壁紙ウィンドウをそのまま重ねて表示できません。`Set Lock Screen Poster` は、現在の各ディスプレイの壁紙動画から静止画を切り出し、ディスプレイ比率に合わせて中央クロップしたうえで、`~/Library/Application Support/N0vaMux Deck/Lock Screen Posters` に保存し、macOS のデスクトップ画像として設定します。ロック画面がデスクトップ画像に追従する macOS 設定では、動画そのものは再生できなくても、ロック画面に N0vaMux の雰囲気を反映できます。
 
 ## 設計ドキュメント
 

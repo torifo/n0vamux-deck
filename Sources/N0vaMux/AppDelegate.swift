@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController?
     private var wallpaperLibrary: WallpaperLibrary?
     private var remoteWallpaperSource: RemoteWallpaperSource?
+    private let lockScreenPosterExporter = LockScreenPosterExporter()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -53,6 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onOpenWallpaperFolder: { [weak wallpaperLibrary] in
                 wallpaperLibrary?.openPrimaryDirectory()
+            },
+            onSetLockScreenPoster: { [weak self] in
+                self?.setLockScreenPoster()
             },
             onRefreshRemoteCatalog: { [weak self] in
                 self?.refreshRemoteCatalog()
@@ -144,6 +148,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             apply(remainingChoices.removeFirst(), to: screenNumber)
+        }
+    }
+
+    private func setLockScreenPoster() {
+        let configurations = windowManager?.currentScreenConfigurations() ?? []
+        Task { @MainActor [weak self] in
+            do {
+                try await self?.lockScreenPosterExporter.setLockScreenPosters(using: configurations)
+            } catch {
+                NSSound.beep()
+            }
         }
     }
 

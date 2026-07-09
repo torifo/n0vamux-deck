@@ -65,6 +65,18 @@ Known limitations:
 - USM support should be treated as a separate renderer/importer task
 - if this ever becomes distributable software, replace the `/usr/bin/openssl` helper call with an in-process crypto implementation
 
+## Lock Screen Path
+
+Best fit for making the product feel present before the desktop session starts.
+
+The current AppKit wallpaper windows cannot render over the secure macOS lock screen. The pragmatic near-term path is a poster workflow:
+
+- capture one still frame from the currently selected wallpaper per display
+- center-crop it to each display's aspect ratio
+- set the generated image as the macOS desktop picture through `NSWorkspace`
+
+For a true animated lock/idle experience, build a companion Screen Saver bundle (`.saver`) that reuses the AVFoundation playback code. Treat that as a separate target because it has a different lifecycle, host process, preferences surface, and distribution story from the menu bar app.
+
 ## Metal Renderer
 
 Best fit for shader-driven wallpapers, procedural backgrounds, and GPU effects.
@@ -182,6 +194,18 @@ https://api-takumi-static.mihoyo.com/cls/backyard/api/
 - 公式 Windows パッケージには USM/Scaleform 素材も含まれるが、AVFoundation では直接再生できない
 - USM 対応は、別のレンダラーまたはインポーターとして扱う
 - 配布用アプリにする場合は、`/usr/bin/openssl` 呼び出しをやめて、プロセス内の暗号処理に置き換える
+
+## ロック画面への展開
+
+デスクトップセッションが始まる前にもプロダクトの存在感を出すための拡張です。
+
+現在の AppKit 製の壁紙ウィンドウは、macOS の安全なロック画面の上には描画できません。短期的には、次のポスター同期が現実的です：
+
+- 現在選択されている壁紙動画から、ディスプレイごとに静止画を切り出す
+- 各ディスプレイのアスペクト比に合わせて中央クロップする
+- 生成した画像を `NSWorkspace` 経由で macOS のデスクトップ画像に設定する
+
+ロック中やアイドル時にもアニメーションさせたい場合は、AVFoundation の再生コードを再利用する Screen Saver バンドル（`.saver`）を別ターゲットとして作ります。メニューバーアプリとはライフサイクル、ホストプロセス、設定 UI、配布方法が違うため、独立した拡張として扱います。
 
 ## Metal レンダラー
 
