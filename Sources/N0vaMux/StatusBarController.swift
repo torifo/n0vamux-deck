@@ -465,19 +465,29 @@ final class StatusBarController {
     }
 
     private static func statusBarIcon() -> NSImage? {
-        let image: NSImage?
-        if let url = Bundle.main.url(forResource: "n0vamux-deck", withExtension: "icns") {
-            image = NSImage(contentsOf: url)
-        } else {
-            image = NSImage(named: "n0vamux-deck")
-        }
+        let image = NSImage(
+            systemSymbolName: "rectangle.stack",
+            accessibilityDescription: "N0vaMux Deck"
+        ) ?? fallbackStatusBarIcon()
 
-        guard let image else {
-            return nil
-        }
+        image.size = NSSize(width: 17, height: 17)
+        image.isTemplate = true
+        return image
+    }
 
-        image.size = NSSize(width: 18, height: 18)
-        image.isTemplate = false
+    private static func fallbackStatusBarIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size)
+        image.lockFocus()
+
+        NSColor.black.setFill()
+        let back = NSBezierPath(roundedRect: NSRect(x: 3, y: 8, width: 10, height: 7), xRadius: 1.8, yRadius: 1.8)
+        let front = NSBezierPath(roundedRect: NSRect(x: 6, y: 3, width: 10, height: 8), xRadius: 1.8, yRadius: 1.8)
+        back.fill()
+        front.fill()
+
+        image.unlockFocus()
+        image.isTemplate = true
         return image
     }
 }
