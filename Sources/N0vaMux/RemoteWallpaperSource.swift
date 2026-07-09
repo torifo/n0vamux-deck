@@ -9,12 +9,23 @@ struct RemoteWallpaperItem: Equatable, Sendable {
 enum RemoteWallpaperItemSource: Equatable, Sendable {
     case legacyMirror(dataName: String, chunkCount: Int)
     case directVideo(URL)
+    case officialNDF(URL)
+
+    var url: URL? {
+        switch self {
+        case .legacyMirror:
+            return nil
+        case .directVideo(let url), .officialNDF(let url):
+            return url
+        }
+    }
 }
 
 enum RemoteWallpaperError: Error {
     case invalidMapping
     case invalidResponse
     case invalidCipherText
+    case emptyOfficialPage
 }
 
 final class RemoteWallpaperSource: Sendable {
@@ -72,6 +83,8 @@ final class RemoteWallpaperSource: Sendable {
             return try await downloadLegacy(item, dataName: dataName, chunkCount: chunkCount, to: directory)
         case .directVideo(let url):
             return try await downloadDirectVideo(item, from: url, to: directory)
+        case .officialNDF(let url):
+            return try await downloadOfficialNDF(item, from: url, to: directory)
         }
     }
 
@@ -112,11 +125,16 @@ final class RemoteWallpaperSource: Sendable {
             for format in 0...3 {
                 var currentPage = 1
                 while currentPage <= 20 {
-                    guard let data = try? await requestOfficialGroupVideos(
-                        groupKey: groupKey,
-                        format: format,
-                        page: currentPage
-                    ) else {
+                    let data: Any
+                    do {
+                        data = try await requestOfficialGroupVideos(
+                            groupKey: groupKey,
+                            format: format,
+                            page: currentPage
+                        )
+                    } catch RemoteWallpaperError.emptyOfficialPage {
+                        break
+                    } catch {
                         break
                     }
 
@@ -133,9 +151,16 @@ final class RemoteWallpaperSource: Sendable {
         }
 
         var seen: Set<String> = []
+        var seenSourceURLs: Set<String> = []
         return items.filter { item in
             guard !seen.contains(item.id) else {
                 return false
+            }
+            if let sourceURL = item.source.url {
+                guard !seenSourceURLs.contains(sourceURL.absoluteString) else {
+                    return false
+                }
+                seenSourceURLs.insert(sourceURL.absoluteString)
             }
             seen.insert(item.id)
             return true
@@ -168,9 +193,13 @@ final class RemoteWallpaperSource: Sendable {
 
         guard
             let root = try JSONSerialization.jsonObject(with: responseData) as? [String: Any],
-            let data = root["data"] as? [String: Any]
+            root["data"] != nil
         else {
             throw RemoteWallpaperError.invalidResponse
+        }
+
+        guard let data = root["data"] as? [String: Any] else {
+            throw RemoteWallpaperError.emptyOfficialPage
         }
 
         if let cipherText = data["cipher_text"] as? String {
@@ -182,27 +211,42 @@ final class RemoteWallpaperSource: Sendable {
     }
 
     private func officialItems(from object: Any, groupKey: String) -> [RemoteWallpaperItem] {
-        let candidates = collectDictionaries(from: object)
+        let candidates = officialWallpaperDictionaries(from: object)
         return candidates.compactMap { dictionary in
             guard let videoURL = bestOfficialVideoURL(in: dictionary) else {
                 return nil
             }
 
-            let id = [
-                "official",
-                groupKey,
-                stringValue(for: "id", in: dictionary),
-                stringValue(for: "vid", in: dictionary),
-                videoURL.absoluteString
-            ]
-                .compactMap { $0 }
-                .joined(separator: ":")
+            let id: String
+            if let videoID = stringValue(for: "vid", in: dictionary) ?? stringValue(for: "id", in: dictionary) {
+                id = "official:\(groupKey):\(videoID)"
+            } else {
+                id = "official:\(groupKey):\(videoURL.absoluteString)"
+            }
 
             return RemoteWallpaperItem(
                 id: id,
                 title: officialTitle(for: dictionary, groupKey: groupKey),
-                source: .directVideo(videoURL)
+                source: officialSource(for: videoURL)
             )
+        }
+    }
+
+    private func officialWallpaperDictionaries(from object: Any) -> [[String: Any]] {
+        guard let dictionary = object as? [String: Any] else {
+            return []
+        }
+
+        if let list = dictionary["list"] as? [[String: Any]] {
+            return list
+        }
+
+        if dictionary["sharpness_videos"] != nil || dictionary["preview_videos"] != nil {
+            return [dictionary]
+        }
+
+        return collectDictionaries(from: object).filter {
+            $0["sharpness_videos"] != nil || $0["preview_videos"] != nil
         }
     }
 
@@ -293,7 +337,25 @@ final class RemoteWallpaperSource: Sendable {
 
     private func isPlayableVideoURL(_ url: URL) -> Bool {
         let path = url.path.lowercased()
-        return path.hasSuffix(".mp4") || path.hasSuffix(".mov") || path.hasSuffix(".m4v")
+        return path.hasSuffix(".mp4")
+            || path.hasSuffix(".mov")
+            || path.hasSuffix(".m4v")
+            || isOfficialNDFURL(url)
+    }
+
+    private func officialSource(for url: URL) -> RemoteWallpaperItemSource {
+        isOfficialNDFURL(url) ? .officialNDF(url) : .directVideo(url)
+    }
+
+    private func isOfficialNDFURL(_ url: URL) -> Bool {
+        guard
+            url.path.lowercased().hasSuffix(".ndf"),
+            url.host?.lowercased().contains("n0va-static.mihoyo.com") == true
+        else {
+            return false
+        }
+
+        return true
     }
 
     private func officialTitle(for dictionary: [String: Any], groupKey: String) -> String {
@@ -450,6 +512,68 @@ final class RemoteWallpaperSource: Sendable {
         try FileManager.default.moveItem(at: downloadedURL, to: temporaryURL)
         try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
         return destinationURL
+    }
+
+    private func downloadOfficialNDF(_ item: RemoteWallpaperItem, from url: URL, to directory: URL) async throws -> URL {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let destinationURL = directory.appendingPathComponent("\(safeFilename(item.title)).mp4")
+        let temporaryURL = destinationURL.appendingPathExtension("download")
+
+        if FileManager.default.fileExists(atPath: destinationURL.path) {
+            return destinationURL
+        }
+
+        if FileManager.default.fileExists(atPath: temporaryURL.path) {
+            try FileManager.default.removeItem(at: temporaryURL)
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("N0vaDesktop/2.2.1.4", forHTTPHeaderField: "User-Agent")
+        request.setValue("https://n0va.mihoyo.com/", forHTTPHeaderField: "Referer")
+
+        let (downloadedURL, response) = try await session.download(for: request)
+        try validate(response: response)
+        try writeMP4NormalizingNDF(from: downloadedURL, to: temporaryURL)
+        try FileManager.default.moveItem(at: temporaryURL, to: destinationURL)
+        return destinationURL
+    }
+
+    private func writeMP4NormalizingNDF(from sourceURL: URL, to destinationURL: URL) throws {
+        let source = try FileHandle(forReadingFrom: sourceURL)
+        defer {
+            try? source.close()
+        }
+
+        let header = try source.read(upToCount: 4096) ?? Data()
+        let trimOffset = mp4StartOffset(in: header)
+
+        try source.seek(toOffset: UInt64(trimOffset))
+        FileManager.default.createFile(atPath: destinationURL.path, contents: nil)
+        let destination = try FileHandle(forWritingTo: destinationURL)
+        defer {
+            try? destination.close()
+        }
+
+        while true {
+            let chunk = try source.read(upToCount: 1024 * 1024) ?? Data()
+            if chunk.isEmpty {
+                break
+            }
+            try destination.write(contentsOf: chunk)
+        }
+    }
+
+    private func mp4StartOffset(in data: Data) -> Int {
+        let marker = Data("ftyp".utf8)
+        guard
+            let markerRange = data.range(of: marker),
+            markerRange.lowerBound >= 4
+        else {
+            return 0
+        }
+
+        return markerRange.lowerBound - 4
     }
 
     private func safeFilename(_ title: String) -> String {
