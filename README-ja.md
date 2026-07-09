@@ -40,6 +40,7 @@ cd n0vamux-deck
 - Shuffle：全壁紙、またはチェックした壁紙からのランダム選択
 - Favorites：公式壁紙やローカル動画のお気に入り管理
 - Refresh Wallpaper Catalog
+- Language：公式カタログ名を英語/日本語で切り替え
 - Play Video Once...
 - Add Videos to Library...
 - Open Wallpaper Folder
@@ -70,7 +71,7 @@ N0vaMux は、まず中国版 N0va Desktop の公式カタログを読み込み�
 
 グローバル壁紙、ディスプレイごとの上書き、スケーリング、シャッフルの Selected Pool、お気に入りは `UserDefaults` に保存され、再起動後も復元されます。ディスプレイごとの設定は、macOS が返すディスプレイ UUID を優先し、取れない場合はディスプレイ ID と解像度を fallback にします。
 
-公式カタログの壁紙やローカル動画は `Favorites > Manage Favorites` からお気に入りにできます。お気に入りは再起動後も残り、直接選択、全体シャッフル、ディスプレイごとのシャッフルに使えます。`Launch at Login` では、サインイン後に N0vaMux を自動起動するかを切り替えられます。
+公式カタログの壁紙やローカル動画は `Favorites > Manage Favorites` からお気に入りにできます。お気に入りは再起動後も残り、直接選択、全体シャッフル、ディスプレイごとのシャッフルに使えます。`Language` は英語を標準とし、API に日本語名がある場合は日本語へ切り替えられます。中国語名は表示フォールバックには使いません。`Launch at Login` では、サインイン後に N0vaMux を自動起動するかを切り替えられます。
 
 ## ロック画面ポスター
 

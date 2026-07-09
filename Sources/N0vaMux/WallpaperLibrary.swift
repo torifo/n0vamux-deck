@@ -56,8 +56,12 @@ final class WallpaperLibrary {
         return items()
     }
 
+    // Official downloads live in a subdirectory so they don't double-list
+    // as "Local Videos" (items() only scans the top level of each directory).
     func remoteDownloadDirectory() -> URL {
-        primaryDirectory
+        let directory = primaryDirectory.appendingPathComponent("Official", isDirectory: true)
+        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
     }
 
     func openPrimaryDirectory() {

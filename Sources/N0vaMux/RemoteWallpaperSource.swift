@@ -4,6 +4,7 @@ import Foundation
 struct RemoteWallpaperItem: Equatable, Sendable {
     let id: String
     let title: String
+    let game: WallpaperGame
     let source: RemoteWallpaperItemSource
 }
 
@@ -36,6 +37,7 @@ final class RemoteWallpaperSource: Sendable {
     private let officialAppID = "5f17af398d20e6ddc9767e5a"
     private let officialAPIKey = "o+qx6DjrrHcTGz1p"
     private let session: URLSession
+    private let titleLanguage: WallpaperTitleLanguage
     private let titlesByID: [String: String] = [
         "1641358824371_647": "01 Hu Tao - Ghostlight",
         "1641358445915_88": "02 Eula - Tavern Counter",
@@ -61,7 +63,29 @@ final class RemoteWallpaperSource: Sendable {
         "1641360568077_889": "22 Summer Pool - Sunset"
     ]
 
-    init(session: URLSession = .shared) {
+    // Group keys probed against the official API, in game-priority order.
+    // Only "game", "defaultGroup", and "lumi" are confirmed; the rest are
+    // candidates for Star Rail / Zenless Zone Zero groups. Keys that return
+    // items are logged on refresh so real keys can be promoted later.
+    private let officialGroups: [(key: String, game: WallpaperGame)] = [
+        ("game", .genshin),
+        ("hkrpg", .starRail),
+        ("starrail", .starRail),
+        ("starRail", .starRail),
+        ("rpg", .starRail),
+        ("zzz", .zenless),
+        ("nap", .zenless),
+        ("zenless", .zenless),
+        ("lumi", .lumi),
+        ("defaultGroup", .other)
+    ]
+
+    // Manual display-name overrides for official catalog items whose API
+    // names are cryptic (vid/id fallbacks). Keyed by RemoteWallpaperItem.id.
+    private let titleOverridesByID: [String: String] = [:]
+
+    init(titleLanguage: WallpaperTitleLanguage = .english, session: URLSession = .shared) {
+        self.titleLanguage = titleLanguage
         self.session = session
     }
 
@@ -111,26 +135,30 @@ final class RemoteWallpaperSource: Sendable {
                 let key = parts[0]
                 let dataName = parts[1]
                 let chunkCount = parts.count >= 3 ? Int(parts[2]) ?? 0 : 0
+                // Every curated legacy mirror entry is Genshin content today.
                 return RemoteWallpaperItem(
                     id: key,
                     title: titlesByID[key] ?? String(format: "%02d N0va Desktop - %@", index + 1, key),
+                    game: .genshin,
                     source: .legacyMirror(dataName: dataName, chunkCount: chunkCount)
                 )
             }
     }
 
     private func officialCatalog() async throws -> [RemoteWallpaperItem] {
-        let groupKeys = ["game", "defaultGroup", "lumi"]
         var items: [RemoteWallpaperItem] = []
+        var discoveredGroupKeys: [String] = []
+        var seenLanguageCodes: Set<String> = []
 
-        for groupKey in groupKeys {
+        for group in officialGroups {
+            var groupItemCount = 0
             for format in 0...3 {
                 var currentPage = 1
                 while currentPage <= 20 {
                     let data: Any
                     do {
                         data = try await requestOfficialGroupVideos(
-                            groupKey: groupKey,
+                            groupKey: group.key,
                             format: format,
                             page: currentPage
                         )
@@ -140,8 +168,20 @@ final class RemoteWallpaperSource: Sendable {
                         break
                     }
 
-                    let groupItems = officialItems(from: data, groupKey: groupKey)
+                    let groupItems = officialItems(from: data, groupKey: group.key, game: group.game)
                     items.append(contentsOf: groupItems)
+                    groupItemCount += groupItems.count
+
+                    for dictionary in collectDictionaries(from: data) {
+                        guard let entries = dictionary["lang_name"] as? [[String: Any]] else {
+                            continue
+                        }
+                        for entry in entries {
+                            if let language = entry["lang"] as? String {
+                                seenLanguageCodes.insert(language)
+                            }
+                        }
+                    }
 
                     let totalPage = totalPageCount(from: data) ?? currentPage
                     if groupItems.isEmpty || currentPage >= totalPage {
@@ -150,7 +190,13 @@ final class RemoteWallpaperSource: Sendable {
                     currentPage += 1
                 }
             }
+            if groupItemCount > 0 {
+                discoveredGroupKeys.append("\(group.key)(\(groupItemCount))")
+            }
         }
+
+        NSLog("N0vaMux: discovered official group keys: %@", discoveredGroupKeys.joined(separator: ", "))
+        NSLog("N0vaMux: lang codes seen in catalog: %@", seenLanguageCodes.sorted().joined(separator: ", "))
 
         var seen: Set<String> = []
         var seenSourceURLs: Set<String> = []
@@ -212,7 +258,7 @@ final class RemoteWallpaperSource: Sendable {
         return data
     }
 
-    private func officialItems(from object: Any, groupKey: String) -> [RemoteWallpaperItem] {
+    private func officialItems(from object: Any, groupKey: String, game: WallpaperGame) -> [RemoteWallpaperItem] {
         let candidates = officialWallpaperDictionaries(from: object)
         return candidates.compactMap { dictionary in
             guard let videoURL = bestOfficialVideoURL(in: dictionary) else {
@@ -226,9 +272,11 @@ final class RemoteWallpaperSource: Sendable {
                 id = "official:\(groupKey):\(videoURL.absoluteString)"
             }
 
+            let title = titleOverridesByID[id] ?? officialTitle(for: dictionary, game: game)
             return RemoteWallpaperItem(
                 id: id,
-                title: officialTitle(for: dictionary, groupKey: groupKey),
+                title: title,
+                game: WallpaperGame.classify(title: title, defaultGame: game),
                 source: officialSource(for: videoURL)
             )
         }
@@ -360,36 +408,71 @@ final class RemoteWallpaperSource: Sendable {
         return true
     }
 
-    private func officialTitle(for dictionary: [String: Any], groupKey: String) -> String {
-        if let title = localizedName(from: dictionary["lang_name"]) {
-            return "CN \(groupKey) - \(title)"
+    private func officialTitle(for dictionary: [String: Any], game: WallpaperGame) -> String {
+        let names = localizedNames(from: dictionary["lang_name"])
+
+        switch titleLanguage {
+        case .english:
+            if let english = names["EN"] {
+                return english
+            }
+            if let japanese = names["JA"] {
+                return japanese
+            }
+        case .japanese:
+            if let japanese = names["JA"] {
+                return japanese
+            }
+            if let english = names["EN"] {
+                return english
+            }
+        }
+
+        if let english = names["EN"] {
+            return english
         }
 
         for key in ["name", "title", "desc", "vid", "id"] {
             if let value = stringValue(for: key, in: dictionary), !value.isEmpty {
-                return "CN \(groupKey) - \(value)"
+                return value
             }
         }
 
-        return "CN \(groupKey) - Official Wallpaper"
+        return "\(game.displayName) Wallpaper"
     }
 
-    private func localizedName(from value: Any?) -> String? {
+    /// Normalizes lang codes into "EN"/"JA"/"ZH" buckets; the API's exact
+    /// codes vary (e.g. "en-us", "JA-JP", "jp"), so match loosely.
+    private func localizedNames(from value: Any?) -> [String: String] {
         guard let entries = value as? [[String: Any]] else {
-            return nil
+            return [:]
         }
 
-        let preferredLanguages = ["EN-US", "JA-JP", "ZH-CN"]
-        for language in preferredLanguages {
-            if
-                let entry = entries.first(where: { ($0["lang"] as? String)?.uppercased() == language }),
-                let name = entry["name"] as? String
-            {
-                return name
+        var names: [String: String] = [:]
+        for entry in entries {
+            guard
+                let language = (entry["lang"] as? String)?.uppercased(),
+                let name = entry["name"] as? String,
+                !name.isEmpty
+            else {
+                continue
+            }
+
+            let bucket: String
+            if language.contains("JA") || language.contains("JP") {
+                bucket = "JA"
+            } else if language.contains("EN") {
+                bucket = "EN"
+            } else if language.contains("ZH") || language.contains("CN") {
+                bucket = "ZH"
+            } else {
+                bucket = language
+            }
+            if names[bucket] == nil {
+                names[bucket] = name
             }
         }
-
-        return entries.compactMap { $0["name"] as? String }.first
+        return names
     }
 
     private func stringValue(for key: String, in dictionary: [String: Any]) -> String? {
@@ -498,7 +581,7 @@ final class RemoteWallpaperSource: Sendable {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         let extensionName = url.pathExtension.isEmpty ? "mp4" : url.pathExtension
-        let destinationURL = directory.appendingPathComponent("\(safeFilename(item.title)).\(extensionName)")
+        let destinationURL = directory.appendingPathComponent("\(officialFilename(for: item)).\(extensionName)")
         let temporaryURL = destinationURL.appendingPathExtension("download")
 
         if FileManager.default.fileExists(atPath: destinationURL.path) {
@@ -520,7 +603,7 @@ final class RemoteWallpaperSource: Sendable {
     private func downloadOfficialNDF(_ item: RemoteWallpaperItem, from url: URL, to directory: URL) async throws -> URL {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        let destinationURL = directory.appendingPathComponent("\(safeFilename(item.title)).mp4")
+        let destinationURL = directory.appendingPathComponent("\(officialFilename(for: item)).mp4")
         let temporaryURL = destinationURL.appendingPathExtension("download")
 
         if FileManager.default.fileExists(atPath: destinationURL.path) {
@@ -591,6 +674,12 @@ final class RemoteWallpaperSource: Sendable {
             try? FileManager.default.removeItem(at: url)
             throw RemoteWallpaperError.invalidVideo
         }
+    }
+
+    // Game-prefixed filename for official downloads; localized titles alone
+    // could collide across games now that the group prefix is gone.
+    private func officialFilename(for item: RemoteWallpaperItem) -> String {
+        safeFilename("\(item.game.displayName) - \(item.title)")
     }
 
     private func safeFilename(_ title: String) -> String {

@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
 
         let wallpaperLibrary = WallpaperLibrary()
-        let remoteWallpaperSource = RemoteWallpaperSource()
+        let remoteWallpaperSource = RemoteWallpaperSource(titleLanguage: settings.titleLanguage)
         var configuration = AppConfiguration.parse(arguments: CommandLine.arguments)
         configuration.scalingMode = settings.scalingMode
         if configuration.videoURL == nil {
@@ -30,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             initialScalingMode: configuration.scalingMode,
             selectedShuffleChoiceIDs: settings.selectedShuffleChoiceIDs,
             favoriteChoiceIDs: settings.favoriteChoiceIDs,
+            enabledGames: settings.enabledGames,
+            titleLanguage: settings.titleLanguage,
             launchAtLoginEnabled: LoginItemController.isEnabled,
             onSelectWallpaper: { [weak self, weak manager] item, screenNumber in
                 manager?.setVideoURL(item.url, for: screenNumber)
@@ -80,18 +82,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onToggleLaunchAtLogin: { [weak self] in
                 self?.toggleLaunchAtLogin()
             },
+            onSetTitleLanguage: { [weak self] language in
+                self?.setTitleLanguage(language)
+            },
             onUpdateSelectedShuffleChoices: { [weak self] choiceIDs in
                 self?.settings.selectedShuffleChoiceIDs = choiceIDs
             },
             onUpdateFavoriteChoices: { [weak self] choiceIDs in
                 self?.settings.favoriteChoiceIDs = choiceIDs
             },
-            onResync: { [weak manager] in
-                manager?.syncWithCurrentScreens(rebuild: true)
+            onUpdateEnabledGames: { [weak self] games in
+                self?.settings.enabledGames = games
+            },
+            onResync: { [weak self, weak manager] in
+                guard let manager else {
+                    return
+                }
+                manager.syncWithCurrentScreens(rebuild: true)
+                self?.applyDisplaySettings(to: manager)
             }
         )
-        let monitor = ScreenTopologyMonitor { [weak manager, weak statusBarController] in
-            manager?.syncWithCurrentScreens()
+        let monitor = ScreenTopologyMonitor { [weak self, weak manager, weak statusBarController] in
+            guard let manager else {
+                return
+            }
+            manager.syncWithCurrentScreens()
+            // Reapply saved per-display wallpapers so a reattached monitor
+            // gets its own wallpaper back instead of the global one.
+            self?.applyDisplaySettings(to: manager)
             statusBarController?.refreshDisplays()
         }
 
@@ -109,9 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refreshRemoteCatalog() {
         statusBarController?.setRemoteCatalogLoading()
-        Task { @MainActor [weak remoteWallpaperSource, weak statusBarController] in
+        Task { @MainActor [weak self, weak statusBarController] in
             do {
-                let items = try await remoteWallpaperSource?.catalog() ?? []
+                let items = try await self?.remoteWallpaperSource?.catalog() ?? []
                 statusBarController?.setRemoteWallpapers(items)
             } catch {
                 statusBarController?.setRemoteCatalogError()
@@ -122,6 +140,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         screenMonitor?.stop()
         windowManager?.closeAll()
+        restoreOriginalDesktopPictures()
+    }
+
+    /// Puts back the macOS desktop pictures that Set Lock Screen Poster
+    /// replaced, so quitting the app returns the desktop to its prior state.
+    private func restoreOriginalDesktopPictures() {
+        let savedPaths = settings.originalDesktopImagePaths
+        guard !savedPaths.isEmpty else {
+            return
+        }
+
+        for screen in NSScreen.screens {
+            guard
+                let displayKey = DisplayIdentity.key(for: screen),
+                let path = savedPaths[displayKey],
+                FileManager.default.fileExists(atPath: path)
+            else {
+                continue
+            }
+
+            try? NSWorkspace.shared.setDesktopImageURL(URL(fileURLWithPath: path), for: screen, options: [:])
+        }
+
+        settings.originalDesktopImagePaths = [:]
+    }
+
+    /// Remembers the current desktop picture per display, unless it is one of
+    /// our own generated posters (which would overwrite the real original).
+    private func saveOriginalDesktopPictures() {
+        var savedPaths = settings.originalDesktopImagePaths
+
+        for screen in NSScreen.screens {
+            guard
+                let displayKey = DisplayIdentity.key(for: screen),
+                savedPaths[displayKey] == nil,
+                let currentURL = NSWorkspace.shared.desktopImageURL(for: screen),
+                !currentURL.path.contains("N0vaMux Deck/Lock Screen Posters")
+            else {
+                continue
+            }
+
+            savedPaths[displayKey] = currentURL.path
+        }
+
+        settings.originalDesktopImagePaths = savedPaths
     }
 
     private func selectRemoteWallpaper(_ item: RemoteWallpaperItem, for screenNumber: NSNumber?) {
@@ -176,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setLockScreenPoster() {
+        saveOriginalDesktopPictures()
         let configurations = windowManager?.currentScreenConfigurations() ?? []
         Task { @MainActor [weak self] in
             do {
@@ -236,6 +300,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             NSSound.beep()
         }
+    }
+
+    private func setTitleLanguage(_ language: WallpaperTitleLanguage) {
+        settings.titleLanguage = language
+        remoteWallpaperSource = RemoteWallpaperSource(titleLanguage: language)
+        refreshRemoteCatalog()
     }
 
     private func existingURL(_ url: URL?) -> URL? {

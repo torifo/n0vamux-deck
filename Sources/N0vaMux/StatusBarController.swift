@@ -21,6 +21,15 @@ enum WallpaperChoice: Equatable {
             return item.title
         }
     }
+
+    var game: WallpaperGame? {
+        switch self {
+        case .local:
+            return nil
+        case .remote(let item):
+            return item.game
+        }
+    }
 }
 
 private struct DisplayWallpaperSelection {
@@ -37,6 +46,7 @@ private enum ShuffleSource {
     case all
     case selected
     case favorites
+    case game(WallpaperGame)
 }
 
 @MainActor
@@ -53,21 +63,28 @@ final class StatusBarController {
     private let onRefreshRemoteCatalog: () -> Void
     private let onSetScalingMode: (WallpaperScalingMode) -> Void
     private let onToggleLaunchAtLogin: () -> Void
+    private let onSetTitleLanguage: (WallpaperTitleLanguage) -> Void
     private let onUpdateSelectedShuffleChoices: (Set<String>) -> Void
     private let onUpdateFavoriteChoices: (Set<String>) -> Void
+    private let onUpdateEnabledGames: (Set<WallpaperGame>) -> Void
     private let onResync: () -> Void
     private let wallpapersMenu = NSMenu(title: "Wallpapers")
     private let displaysMenu = NSMenu(title: "Displays")
     private let shuffleMenu = NSMenu(title: "Shuffle")
     private let favoritesMenu = NSMenu(title: "Favorites")
+    private let gamesMenu = NSMenu(title: "Games")
+    private let languageMenu = NSMenu(title: "Language")
     private var choicesByID: [String: WallpaperChoice] = [:]
     private var localWallpapers: [WallpaperItem] = []
     private var remoteWallpapers: [RemoteWallpaperItem] = []
     private var remoteStatusTitle: String?
     private var selectedShuffleChoiceIDs: Set<String> = []
     private var favoriteChoiceIDs: Set<String> = []
+    private var enabledGames: Set<WallpaperGame> = Set(WallpaperGame.allCases)
     private var launchAtLoginEnabled: Bool
     private var launchAtLoginItem: NSMenuItem?
+    private var titleLanguageItems: [WallpaperTitleLanguage: NSMenuItem] = [:]
+    private var currentTitleLanguage: WallpaperTitleLanguage
     private var scalingItems: [WallpaperScalingMode: NSMenuItem] = [:]
     private var currentScalingMode: WallpaperScalingMode
 
@@ -77,6 +94,8 @@ final class StatusBarController {
         initialScalingMode: WallpaperScalingMode,
         selectedShuffleChoiceIDs: Set<String>,
         favoriteChoiceIDs: Set<String>,
+        enabledGames: Set<WallpaperGame>,
+        titleLanguage: WallpaperTitleLanguage,
         launchAtLoginEnabled: Bool,
         onSelectWallpaper: @escaping (WallpaperItem, NSNumber?) -> Void,
         onSelectRemoteWallpaper: @escaping (RemoteWallpaperItem, NSNumber?) -> Void,
@@ -89,13 +108,17 @@ final class StatusBarController {
         onRefreshRemoteCatalog: @escaping () -> Void,
         onSetScalingMode: @escaping (WallpaperScalingMode) -> Void,
         onToggleLaunchAtLogin: @escaping () -> Void,
+        onSetTitleLanguage: @escaping (WallpaperTitleLanguage) -> Void,
         onUpdateSelectedShuffleChoices: @escaping (Set<String>) -> Void,
         onUpdateFavoriteChoices: @escaping (Set<String>) -> Void,
+        onUpdateEnabledGames: @escaping (Set<WallpaperGame>) -> Void,
         onResync: @escaping () -> Void
     ) {
         currentScalingMode = initialScalingMode
         self.selectedShuffleChoiceIDs = selectedShuffleChoiceIDs
         self.favoriteChoiceIDs = favoriteChoiceIDs
+        self.enabledGames = enabledGames
+        self.currentTitleLanguage = titleLanguage
         self.launchAtLoginEnabled = launchAtLoginEnabled
         self.onSelectWallpaper = onSelectWallpaper
         self.onSelectRemoteWallpaper = onSelectRemoteWallpaper
@@ -108,8 +131,10 @@ final class StatusBarController {
         self.onRefreshRemoteCatalog = onRefreshRemoteCatalog
         self.onSetScalingMode = onSetScalingMode
         self.onToggleLaunchAtLogin = onToggleLaunchAtLogin
+        self.onSetTitleLanguage = onSetTitleLanguage
         self.onUpdateSelectedShuffleChoices = onUpdateSelectedShuffleChoices
         self.onUpdateFavoriteChoices = onUpdateFavoriteChoices
+        self.onUpdateEnabledGames = onUpdateEnabledGames
         self.onResync = onResync
         configure(wallpapers: wallpapers, remoteWallpapers: remoteWallpapers)
     }
@@ -182,6 +207,12 @@ final class StatusBarController {
         let favoritesItem = NSMenuItem(title: "Favorites", action: nil, keyEquivalent: "")
         favoritesItem.submenu = favoritesMenu
         menu.addItem(favoritesItem)
+        let gamesItem = NSMenuItem(title: "Games", action: nil, keyEquivalent: "")
+        gamesItem.submenu = gamesMenu
+        menu.addItem(gamesItem)
+        let languageItem = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
+        languageItem.submenu = languageMenu
+        menu.addItem(languageItem)
         menu.addItem(NSMenuItem(title: "Refresh Wallpaper Catalog", action: #selector(refreshRemoteCatalog), keyEquivalent: "u"))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Play Video Once...", action: #selector(openVideo), keyEquivalent: "o"))
@@ -205,7 +236,79 @@ final class StatusBarController {
         rebuildDisplaysMenu()
         rebuildShuffleMenu()
         rebuildFavoritesMenu()
+        rebuildGamesMenu()
+        rebuildLanguageMenu()
         updateScalingState()
+    }
+
+    // MARK: - Game filtering
+
+    private var visibleRemoteWallpapers: [RemoteWallpaperItem] {
+        remoteWallpapers.filter { enabledGames.contains($0.game) }
+    }
+
+    private var visibleChoices: [WallpaperChoice] {
+        visibleRemoteWallpapers.map(WallpaperChoice.remote) + localWallpapers.map(WallpaperChoice.local)
+    }
+
+    private func isVisible(_ choice: WallpaperChoice) -> Bool {
+        guard let game = choice.game else {
+            return true
+        }
+        return enabledGames.contains(game)
+    }
+
+    private func visibleRemoteWallpapers(for game: WallpaperGame) -> [RemoteWallpaperItem] {
+        guard enabledGames.contains(game) else {
+            return []
+        }
+        return remoteWallpapers.filter { $0.game == game }
+    }
+
+    // MARK: - Shared wallpaper section builder
+
+    /// Adds game-grouped wallpaper sections (then Local Videos) to a menu.
+    /// Sections with more than 10 items collapse into a game submenu.
+    private func addWallpaperSections(to menu: NSMenu, makeItem: (WallpaperChoice) -> NSMenuItem) {
+        var isFirstSection = menu.items.isEmpty
+
+        for game in WallpaperGame.allCases {
+            let wallpapers = visibleRemoteWallpapers(for: game)
+            guard !wallpapers.isEmpty else {
+                continue
+            }
+
+            if !isFirstSection {
+                menu.addItem(.separator())
+            }
+            isFirstSection = false
+
+            let choices = wallpapers.map(WallpaperChoice.remote)
+            if choices.count > 10 {
+                let gameItem = NSMenuItem(title: game.displayName, action: nil, keyEquivalent: "")
+                let submenu = NSMenu(title: game.displayName)
+                for choice in choices {
+                    submenu.addItem(makeItem(choice))
+                }
+                gameItem.submenu = submenu
+                menu.addItem(gameItem)
+            } else {
+                addDisabledItem(title: game.displayName, to: menu)
+                for choice in choices {
+                    menu.addItem(makeItem(choice))
+                }
+            }
+        }
+
+        if !localWallpapers.isEmpty {
+            if !isFirstSection {
+                menu.addItem(.separator())
+            }
+            addDisabledItem(title: "Local Videos", to: menu)
+            for wallpaper in localWallpapers {
+                menu.addItem(makeItem(.local(wallpaper)))
+            }
+        }
     }
 
     private func rebuildWallpapersMenu() {
@@ -219,25 +322,16 @@ final class StatusBarController {
 
         if remoteWallpapers.isEmpty {
             addDisabledItem(title: "Loading N0va Desktop wallpapers...", to: wallpapersMenu)
-        } else {
-            addDisabledItem(title: "N0va Desktop Wallpapers", to: wallpapersMenu)
-            for wallpaper in remoteWallpapers {
-                let item = NSMenuItem(title: wallpaper.title, action: #selector(selectRemoteWallpaper(_:)), keyEquivalent: "")
-                item.representedObject = WallpaperChoice.remote(wallpaper).id
-                item.target = self
-                wallpapersMenu.addItem(item)
+            if !localWallpapers.isEmpty {
+                wallpapersMenu.addItem(.separator())
             }
         }
 
-        if !localWallpapers.isEmpty {
-            wallpapersMenu.addItem(.separator())
-            addDisabledItem(title: "Local Videos", to: wallpapersMenu)
-            for wallpaper in localWallpapers {
-                let item = NSMenuItem(title: wallpaper.title, action: #selector(selectWallpaper(_:)), keyEquivalent: "")
-                item.representedObject = WallpaperChoice.local(wallpaper).id
-                item.target = self
-                wallpapersMenu.addItem(item)
-            }
+        addWallpaperSections(to: wallpapersMenu) { choice in
+            let item = NSMenuItem(title: choice.title, action: #selector(self.selectChoice(_:)), keyEquivalent: "")
+            item.representedObject = choice.id
+            item.target = self
+            return item
         }
 
         selectedShuffleChoiceIDs = selectedShuffleChoiceIDs.filter { choicesByID[$0] != nil }
@@ -245,6 +339,7 @@ final class StatusBarController {
         rebuildDisplaysMenu()
         rebuildShuffleMenu()
         rebuildFavoritesMenu()
+        rebuildGamesMenu()
     }
 
     private func rebuildChoiceIndex() {
@@ -286,6 +381,7 @@ final class StatusBarController {
 
         let favoriteChoices = favoriteChoiceIDs
             .compactMap { choicesByID[$0] }
+            .filter(isVisible)
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         if !favoriteChoices.isEmpty {
             menu.addItem(.separator())
@@ -298,28 +394,11 @@ final class StatusBarController {
             }
         }
 
-        if !remoteWallpapers.isEmpty {
-            menu.addItem(.separator())
-            addDisabledItem(title: "N0va Desktop Wallpapers", to: menu)
-            for wallpaper in remoteWallpapers {
-                let choice = WallpaperChoice.remote(wallpaper)
-                let item = NSMenuItem(title: wallpaper.title, action: #selector(selectDisplayWallpaper(_:)), keyEquivalent: "")
-                item.representedObject = DisplayWallpaperSelection(screenNumber: screenNumber, choiceID: choice.id)
-                item.target = self
-                menu.addItem(item)
-            }
-        }
-
-        if !localWallpapers.isEmpty {
-            menu.addItem(.separator())
-            addDisabledItem(title: "Local Videos", to: menu)
-            for wallpaper in localWallpapers {
-                let choice = WallpaperChoice.local(wallpaper)
-                let item = NSMenuItem(title: wallpaper.title, action: #selector(selectDisplayWallpaper(_:)), keyEquivalent: "")
-                item.representedObject = DisplayWallpaperSelection(screenNumber: screenNumber, choiceID: choice.id)
-                item.target = self
-                menu.addItem(item)
-            }
+        addWallpaperSections(to: menu) { choice in
+            let item = NSMenuItem(title: choice.title, action: #selector(self.selectDisplayWallpaper(_:)), keyEquivalent: "")
+            item.representedObject = DisplayWallpaperSelection(screenNumber: screenNumber, choiceID: choice.id)
+            item.target = self
+            return item
         }
 
         return menu
@@ -333,20 +412,49 @@ final class StatusBarController {
         let poolMenuItem = NSMenuItem(title: "Selected Pool", action: nil, keyEquivalent: "")
         let poolMenu = NSMenu(title: "Selected Pool")
 
-        if choicesByID.isEmpty {
+        if visibleChoices.isEmpty {
             addDisabledItem(title: "No wallpapers available", to: poolMenu)
         } else {
-            for choice in choicesByID.values.sorted(by: { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) {
-                let item = NSMenuItem(title: choice.title, action: #selector(toggleShuffleChoice(_:)), keyEquivalent: "")
+            addWallpaperSections(to: poolMenu) { choice in
+                let item = NSMenuItem(title: choice.title, action: #selector(self.toggleShuffleChoice(_:)), keyEquivalent: "")
                 item.representedObject = choice.id
                 item.target = self
-                item.state = selectedShuffleChoiceIDs.contains(choice.id) ? .on : .off
-                poolMenu.addItem(item)
+                item.state = self.selectedShuffleChoiceIDs.contains(choice.id) ? .on : .off
+                return item
             }
         }
 
         poolMenuItem.submenu = poolMenu
         shuffleMenu.addItem(poolMenuItem)
+    }
+
+    private func rebuildGamesMenu() {
+        gamesMenu.removeAllItems()
+        addDisabledItem(title: "Show Wallpapers From", to: gamesMenu)
+
+        for game in WallpaperGame.allCases {
+            let count = remoteWallpapers.filter { $0.game == game }.count
+            let title = count > 0 ? "\(game.displayName) (\(count))" : game.displayName
+            let item = NSMenuItem(title: title, action: #selector(toggleGame(_:)), keyEquivalent: "")
+            item.representedObject = game.rawValue
+            item.target = self
+            item.state = enabledGames.contains(game) ? .on : .off
+            gamesMenu.addItem(item)
+        }
+    }
+
+    private func rebuildLanguageMenu() {
+        languageMenu.removeAllItems()
+        titleLanguageItems.removeAll()
+
+        for language in WallpaperTitleLanguage.allCases {
+            let item = NSMenuItem(title: language.displayName, action: #selector(setTitleLanguage(_:)), keyEquivalent: "")
+            item.representedObject = language.rawValue
+            item.target = self
+            item.state = language == currentTitleLanguage ? .on : .off
+            titleLanguageItems[language] = item
+            languageMenu.addItem(item)
+        }
     }
 
     private func rebuildFavoritesMenu() {
@@ -357,6 +465,7 @@ final class StatusBarController {
         favoritesMenu.addItem(.separator())
         let favoriteChoices = favoriteChoiceIDs
             .compactMap { choicesByID[$0] }
+            .filter(isVisible)
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
 
         if favoriteChoices.isEmpty {
@@ -374,15 +483,15 @@ final class StatusBarController {
         favoritesMenu.addItem(.separator())
         let manageItem = NSMenuItem(title: "Manage Favorites", action: nil, keyEquivalent: "")
         let manageMenu = NSMenu(title: "Manage Favorites")
-        if choicesByID.isEmpty {
+        if visibleChoices.isEmpty {
             addDisabledItem(title: "No wallpapers available", to: manageMenu)
         } else {
-            for choice in choicesByID.values.sorted(by: { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) {
-                let item = NSMenuItem(title: choice.title, action: #selector(toggleFavoriteChoice(_:)), keyEquivalent: "")
+            addWallpaperSections(to: manageMenu) { choice in
+                let item = NSMenuItem(title: choice.title, action: #selector(self.toggleFavoriteChoice(_:)), keyEquivalent: "")
                 item.representedObject = choice.id
                 item.target = self
-                item.state = favoriteChoiceIDs.contains(choice.id) ? .on : .off
-                manageMenu.addItem(item)
+                item.state = self.favoriteChoiceIDs.contains(choice.id) ? .on : .off
+                return item
             }
         }
         manageItem.submenu = manageMenu
@@ -393,7 +502,7 @@ final class StatusBarController {
         let all = NSMenuItem(title: "Shuffle All", action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
         all.representedObject = DisplayShuffleSelection(screenNumber: screenNumber, source: .all)
         all.target = self
-        all.isEnabled = !choicesByID.isEmpty
+        all.isEnabled = !visibleChoices.isEmpty
         menu.addItem(all)
 
         let selected = NSMenuItem(title: "Shuffle Selected", action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
@@ -403,6 +512,13 @@ final class StatusBarController {
         menu.addItem(selected)
 
         addShuffleFavoritesItem(to: menu, screenNumber: screenNumber)
+
+        for game in WallpaperGame.allCases where !visibleRemoteWallpapers(for: game).isEmpty {
+            let item = NSMenuItem(title: "Shuffle \(game.displayName)", action: #selector(shuffleWallpapers(_:)), keyEquivalent: "")
+            item.representedObject = DisplayShuffleSelection(screenNumber: screenNumber, source: .game(game))
+            item.target = self
+            menu.addItem(item)
+        }
     }
 
     private func addShuffleFavoritesItem(to menu: NSMenu, screenNumber: NSNumber?) {
@@ -443,26 +559,35 @@ final class StatusBarController {
         return item
     }
 
-    @objc private func selectWallpaper(_ sender: NSMenuItem) {
-        guard
-            let id = sender.representedObject as? String,
-            case .local(let wallpaper) = choicesByID[id]
-        else {
+    @objc private func selectChoice(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let choice = choicesByID[id] else {
             return
         }
 
-        onSelectWallpaper(wallpaper, nil)
+        switch choice {
+        case .local(let wallpaper):
+            onSelectWallpaper(wallpaper, nil)
+        case .remote(let wallpaper):
+            onSelectRemoteWallpaper(wallpaper, nil)
+        }
     }
 
-    @objc private func selectRemoteWallpaper(_ sender: NSMenuItem) {
+    @objc private func toggleGame(_ sender: NSMenuItem) {
         guard
-            let id = sender.representedObject as? String,
-            case .remote(let wallpaper) = choicesByID[id]
+            let rawValue = sender.representedObject as? String,
+            let game = WallpaperGame(rawValue: rawValue)
         else {
             return
         }
 
-        onSelectRemoteWallpaper(wallpaper, nil)
+        if enabledGames.contains(game) {
+            enabledGames.remove(game)
+        } else {
+            enabledGames.insert(game)
+        }
+
+        onUpdateEnabledGames(enabledGames)
+        rebuildWallpapersMenu()
     }
 
     @objc private func selectDisplayWallpaper(_ sender: NSMenuItem) {
@@ -497,11 +622,13 @@ final class StatusBarController {
         let choices: [WallpaperChoice]
         switch selection.source {
         case .all:
-            choices = Array(choicesByID.values)
+            choices = visibleChoices
         case .selected:
-            choices = selectedShuffleChoiceIDs.compactMap { choicesByID[$0] }
+            choices = selectedShuffleChoiceIDs.compactMap { choicesByID[$0] }.filter(isVisible)
         case .favorites:
-            choices = favoriteChoiceIDs.compactMap { choicesByID[$0] }
+            choices = favoriteChoiceIDs.compactMap { choicesByID[$0] }.filter(isVisible)
+        case .game(let game):
+            choices = visibleRemoteWallpapers(for: game).map(WallpaperChoice.remote)
         }
 
         guard !choices.isEmpty else {
@@ -592,6 +719,20 @@ final class StatusBarController {
 
     @objc private func toggleLaunchAtLogin(_ sender: NSMenuItem) {
         onToggleLaunchAtLogin()
+    }
+
+    @objc private func setTitleLanguage(_ sender: NSMenuItem) {
+        guard
+            let rawValue = sender.representedObject as? String,
+            let language = WallpaperTitleLanguage(rawValue: rawValue),
+            language != currentTitleLanguage
+        else {
+            return
+        }
+
+        currentTitleLanguage = language
+        rebuildLanguageMenu()
+        onSetTitleLanguage(language)
     }
 
     @objc private func resyncDisplays() {

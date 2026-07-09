@@ -7,6 +7,9 @@ final class AppSettings {
         static let scalingMode = "scalingMode"
         static let selectedShuffleChoiceIDs = "selectedShuffleChoiceIDs"
         static let favoriteChoiceIDs = "favoriteChoiceIDs"
+        static let enabledGames = "enabledGames"
+        static let originalDesktopImagePaths = "originalDesktopImagePaths"
+        static let titleLanguage = "titleLanguage"
     }
 
     private let defaults: UserDefaults
@@ -57,6 +60,44 @@ final class AppSettings {
         }
         set {
             defaults.set(Array(newValue).sorted(), forKey: Key.favoriteChoiceIDs)
+        }
+    }
+
+    var enabledGames: Set<WallpaperGame> {
+        get {
+            guard let rawValues = defaults.stringArray(forKey: Key.enabledGames) else {
+                return Set(WallpaperGame.allCases)
+            }
+            return Set(rawValues.compactMap(WallpaperGame.init(rawValue:)))
+        }
+        set {
+            defaults.set(newValue.map(\.rawValue).sorted(), forKey: Key.enabledGames)
+        }
+    }
+
+    var titleLanguage: WallpaperTitleLanguage {
+        get {
+            guard
+                let rawValue = defaults.string(forKey: Key.titleLanguage),
+                let language = WallpaperTitleLanguage(rawValue: rawValue)
+            else {
+                return .english
+            }
+            return language
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.titleLanguage)
+        }
+    }
+
+    // Original macOS desktop pictures, saved before Set Lock Screen Poster
+    // overwrites them so they can be restored when the app quits.
+    var originalDesktopImagePaths: [String: String] {
+        get {
+            defaults.dictionary(forKey: Key.originalDesktopImagePaths) as? [String: String] ?? [:]
+        }
+        set {
+            defaults.set(newValue, forKey: Key.originalDesktopImagePaths)
         }
     }
 

@@ -40,6 +40,7 @@ Runtime controls are available from the `N0vaMux` menu bar item:
 - Shuffle: randomize from all wallpapers or a checked selected pool
 - Favorites: keep a persistent favorite pool for official and local wallpapers
 - Refresh Wallpaper Catalog
+- Language: switch official catalog titles between English and Japanese
 - Play Video Once...
 - Add Videos to Library...
 - Open Wallpaper Folder
@@ -70,7 +71,7 @@ Use `Per-Display Wallpapers` to assign a different wallpaper to each connected m
 
 N0vaMux remembers personal settings in `UserDefaults`, including the global wallpaper, per-display wallpaper overrides, scaling mode, shuffle selected pool, and favorite wallpapers. Display-specific settings use the display UUID when macOS exposes one, with the display ID and resolution as a fallback.
 
-Use `Favorites > Manage Favorites` to mark official catalog wallpapers or local videos. Favorites persist across restarts and can be selected directly, shuffled globally, or shuffled per display. `Launch at Login` toggles whether macOS starts N0vaMux automatically after sign-in.
+Use `Favorites > Manage Favorites` to mark official catalog wallpapers or local videos. Favorites persist across restarts and can be selected directly, shuffled globally, or shuffled per display. `Language` defaults official catalog titles to English and can switch to Japanese when the API provides Japanese names; Chinese titles are not used as a display fallback. `Launch at Login` toggles whether macOS starts N0vaMux automatically after sign-in.
 
 ## Lock Screen Posters
 
