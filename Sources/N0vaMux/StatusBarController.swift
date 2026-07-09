@@ -43,6 +43,7 @@ final class StatusBarController {
     private let onOpenVideo: () -> Void
     private let onImportVideos: () -> Void
     private let onOpenWallpaperFolder: () -> Void
+    private let onRefreshRemoteCatalog: () -> Void
     private let onSetScalingMode: (WallpaperScalingMode) -> Void
     private let onResync: () -> Void
     private let wallpapersMenu = NSMenu(title: "Wallpapers")
@@ -67,6 +68,7 @@ final class StatusBarController {
         onOpenVideo: @escaping () -> Void,
         onImportVideos: @escaping () -> Void,
         onOpenWallpaperFolder: @escaping () -> Void,
+        onRefreshRemoteCatalog: @escaping () -> Void,
         onSetScalingMode: @escaping (WallpaperScalingMode) -> Void,
         onResync: @escaping () -> Void
     ) {
@@ -78,6 +80,7 @@ final class StatusBarController {
         self.onOpenVideo = onOpenVideo
         self.onImportVideos = onImportVideos
         self.onOpenWallpaperFolder = onOpenWallpaperFolder
+        self.onRefreshRemoteCatalog = onRefreshRemoteCatalog
         self.onSetScalingMode = onSetScalingMode
         self.onResync = onResync
         configure(wallpapers: wallpapers, remoteWallpapers: remoteWallpapers)
@@ -114,6 +117,11 @@ final class StatusBarController {
         rebuildWallpapersMenu()
     }
 
+    func setRemoteCatalogLoading() {
+        remoteStatusTitle = "Refreshing wallpaper catalog..."
+        rebuildWallpapersMenu()
+    }
+
     func refreshDisplays() {
         rebuildDisplaysMenu()
     }
@@ -123,17 +131,19 @@ final class StatusBarController {
         item.button?.toolTip = "N0vaMux Deck"
 
         let menu = NSMenu()
-        let wallpapersItem = NSMenuItem(title: "Wallpapers", action: nil, keyEquivalent: "")
+        let wallpapersItem = NSMenuItem(title: "All Displays Wallpaper", action: nil, keyEquivalent: "")
         wallpapersItem.submenu = wallpapersMenu
         menu.addItem(wallpapersItem)
-        let displaysItem = NSMenuItem(title: "Displays", action: nil, keyEquivalent: "")
+        let displaysItem = NSMenuItem(title: "Per-Display Wallpapers", action: nil, keyEquivalent: "")
         displaysItem.submenu = displaysMenu
         menu.addItem(displaysItem)
         let shuffleItem = NSMenuItem(title: "Shuffle", action: nil, keyEquivalent: "")
         shuffleItem.submenu = shuffleMenu
         menu.addItem(shuffleItem)
-        menu.addItem(NSMenuItem(title: "Open Video...", action: #selector(openVideo), keyEquivalent: "o"))
-        menu.addItem(NSMenuItem(title: "Import Videos...", action: #selector(importVideos), keyEquivalent: "i"))
+        menu.addItem(NSMenuItem(title: "Refresh Wallpaper Catalog", action: #selector(refreshRemoteCatalog), keyEquivalent: "u"))
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Play Video Once...", action: #selector(openVideo), keyEquivalent: "o"))
+        menu.addItem(NSMenuItem(title: "Add Videos to Library...", action: #selector(importVideos), keyEquivalent: "i"))
         menu.addItem(NSMenuItem(title: "Open Wallpaper Folder", action: #selector(openWallpaperFolder), keyEquivalent: ""))
         menu.addItem(scalingMenuItem())
         menu.addItem(NSMenuItem(title: "Resync Displays", action: #selector(resyncDisplays), keyEquivalent: "r"))
@@ -406,6 +416,10 @@ final class StatusBarController {
         onOpenWallpaperFolder()
     }
 
+    @objc private func refreshRemoteCatalog() {
+        onRefreshRemoteCatalog()
+    }
+
     @objc private func setScalingMode(_ sender: NSMenuItem) {
         guard
             let rawValue = sender.representedObject as? String,
@@ -436,7 +450,7 @@ final class StatusBarController {
     private func displayTitle(for screen: NSScreen, index: Int) -> String {
         let frame = screen.frame
         let size = "\(Int(frame.width))x\(Int(frame.height))"
-        let role = screen == NSScreen.main ? "Main" : "Display"
+        let role = screen == NSScreen.main ? "Main Display" : "Display"
         return "\(role) \(index + 1) - \(size)"
     }
 

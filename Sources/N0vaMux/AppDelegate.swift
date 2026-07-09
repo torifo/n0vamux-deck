@@ -54,6 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onOpenWallpaperFolder: { [weak wallpaperLibrary] in
                 wallpaperLibrary?.openPrimaryDirectory()
             },
+            onRefreshRemoteCatalog: { [weak self] in
+                self?.refreshRemoteCatalog()
+            },
             onSetScalingMode: { [weak manager] scalingMode in
                 manager?.setScalingMode(scalingMode)
             },
@@ -74,7 +77,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         manager.syncWithCurrentScreens()
         monitor.start()
+        refreshRemoteCatalog()
+    }
 
+    private func refreshRemoteCatalog() {
+        statusBarController?.setRemoteCatalogLoading()
         Task { @MainActor [weak remoteWallpaperSource, weak statusBarController] in
             do {
                 let items = try await remoteWallpaperSource?.catalog() ?? []
