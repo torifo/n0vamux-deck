@@ -25,7 +25,7 @@ enum WallpaperScalingMode: String, CaseIterable, Equatable {
     var menuTitle: String {
         switch self {
         case .fill:
-            return "Fill"
+            return "Center Crop"
         case .fit:
             return "Fit"
         case .stretch:

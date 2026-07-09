@@ -28,6 +28,7 @@ final class WallpaperWindowController {
 
     func updateFrame(_ frame: NSRect) {
         window.setFrame(frame, display: true)
+        window.contentView?.frame = NSRect(origin: .zero, size: frame.size)
     }
 
     func updateConfiguration(_ configuration: WallpaperConfiguration) {

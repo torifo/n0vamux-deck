@@ -9,6 +9,7 @@ final class VideoWallpaperView: NSView {
 
     init(configuration: WallpaperConfiguration) {
         super.init(frame: .zero)
+        autoresizingMask = [.width, .height]
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
 
@@ -36,6 +37,7 @@ final class VideoWallpaperView: NSView {
 
         let playerLayer = AVPlayerLayer(player: player)
         playerLayer.videoGravity = scalingMode.videoGravity
+        playerLayer.frame = bounds
         layer?.addSublayer(playerLayer)
 
         self.player = player

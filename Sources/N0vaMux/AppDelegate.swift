@@ -120,10 +120,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func shuffleWallpapers(_ choices: [WallpaperChoice], for screenNumber: NSNumber?) {
+        if screenNumber == nil {
+            shuffleWallpapersPerDisplay(choices)
+            return
+        }
+
         guard let choice = choices.randomElement() else {
             return
         }
 
+        apply(choice, to: screenNumber)
+    }
+
+    private func shuffleWallpapersPerDisplay(_ choices: [WallpaperChoice]) {
+        guard !choices.isEmpty else {
+            return
+        }
+
+        var remainingChoices = choices.shuffled()
+        for screenNumber in windowManager?.activeScreenNumbers() ?? [] {
+            if remainingChoices.isEmpty {
+                remainingChoices = choices.shuffled()
+            }
+
+            apply(remainingChoices.removeFirst(), to: screenNumber)
+        }
+    }
+
+    private func apply(_ choice: WallpaperChoice, to screenNumber: NSNumber?) {
         switch choice {
         case .local(let item):
             windowManager?.setVideoURL(item.url, for: screenNumber)

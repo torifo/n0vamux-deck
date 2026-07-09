@@ -62,6 +62,10 @@ final class WallpaperWindowManager {
         controllersByScreenNumber[screenNumber]?.updateConfiguration(configuration)
     }
 
+    func activeScreenNumbers() -> [NSNumber] {
+        NSScreen.screens.compactMap(Self.screenNumber(for:))
+    }
+
     func setScalingMode(_ scalingMode: WallpaperScalingMode) {
         configuration.scalingMode = scalingMode
         for screenNumber in configurationsByScreenNumber.keys {
