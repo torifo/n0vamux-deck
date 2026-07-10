@@ -61,6 +61,14 @@ final class WallpaperWindowController {
         })
     }
 
+    /// In-place crop offset update: no view recreation, no crossfade.
+    func updateCropOffset(_ offset: CGPoint) {
+        currentConfiguration.cropOffset = offset
+        for case let wallpaperView as VideoWallpaperView in window.contentView?.subviews ?? [] {
+            wallpaperView.updateCropOffset(offset)
+        }
+    }
+
     func close() {
         window.close()
     }

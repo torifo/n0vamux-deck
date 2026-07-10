@@ -8,7 +8,7 @@ final class VideoWallpaperView: NSView {
     private var playerLooper: AVPlayerLooper?
     private var imageLayer: CALayer?
     private var scalingMode: WallpaperScalingMode = .fill
-    private var alignment: WallpaperAlignment = .center
+    private var cropOffset: CGPoint = WallpaperConfiguration.centeredCropOffset
     private var mediaSize: CGSize?
 
     init(configuration: WallpaperConfiguration) {
@@ -17,7 +17,7 @@ final class VideoWallpaperView: NSView {
         wantsLayer = true
         layer?.backgroundColor = NSColor.black.cgColor
         scalingMode = configuration.scalingMode
-        alignment = configuration.alignment
+        cropOffset = configuration.cropOffset
 
         if let videoURL = configuration.videoURL {
             if WallpaperMedia.isImageURL(videoURL) {
@@ -48,17 +48,38 @@ final class VideoWallpaperView: NSView {
     private func mediaFrame() -> CGRect {
         guard
             scalingMode == .fill,
-            alignment != .center,
+            cropOffset != WallpaperConfiguration.centeredCropOffset,
             let mediaSize
         else {
             return bounds
         }
 
-        return alignment.fillFrame(mediaSize: mediaSize, bounds: bounds)
+        return WallpaperConfiguration.fillFrame(mediaSize: mediaSize, bounds: bounds, offset: cropOffset)
     }
 
     private var usesAlignedFill: Bool {
-        scalingMode == .fill && alignment != .center
+        scalingMode == .fill && cropOffset != WallpaperConfiguration.centeredCropOffset
+    }
+
+    /// Lightweight live update for the position adjuster: repositions the
+    /// media layer without recreating the player or crossfading.
+    func updateCropOffset(_ offset: CGPoint) {
+        cropOffset = offset
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let imageLayer {
+            imageLayer.contentsGravity = usesAlignedFill ? .resize : scalingMode.layerContentsGravity
+            imageLayer.frame = mediaFrame()
+        }
+        if let playerLayer {
+            playerLayer.videoGravity = usesAlignedFill ? .resize : scalingMode.videoGravity
+            playerLayer.frame = mediaFrame()
+            if usesAlignedFill, mediaSize == nil, let asset = player?.currentItem?.asset {
+                loadVideoSize(from: asset)
+            }
+        }
+        CATransaction.commit()
     }
 
     private func configureImage(imageURL: URL) {

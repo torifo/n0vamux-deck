@@ -87,12 +87,15 @@ final class WallpaperWindowManager {
         rebuildAll()
     }
 
-    func setAlignment(_ alignment: WallpaperAlignment) {
-        configuration.alignment = alignment
+    func setCropOffset(_ offset: CGPoint) {
+        configuration.cropOffset = offset
         for screenNumber in configurationsByScreenNumber.keys {
-            configurationsByScreenNumber[screenNumber]?.alignment = alignment
+            configurationsByScreenNumber[screenNumber]?.cropOffset = offset
         }
-        rebuildAll()
+        // Applied in place: no window rebuild, so live slider dragging is smooth.
+        for controller in controllersByScreenNumber.values {
+            controller.updateCropOffset(offset)
+        }
     }
 
     func closeAll() {

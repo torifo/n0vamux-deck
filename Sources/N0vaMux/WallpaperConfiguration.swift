@@ -5,12 +5,33 @@ import QuartzCore
 struct WallpaperConfiguration: Equatable {
     var videoURL: URL?
     var scalingMode: WallpaperScalingMode
-    var alignment: WallpaperAlignment = .center
+    /// Which part of the media stays visible when Fill crops it, as a
+    /// normalized offset: x 0=left edge, 1=right edge; y 0=bottom, 1=top.
+    /// (0.5, 0.5) is a centered crop.
+    var cropOffset: CGPoint = CGPoint(x: 0.5, y: 0.5)
+
+    static let centeredCropOffset = CGPoint(x: 0.5, y: 0.5)
+
+    /// Aspect-fill rect for media of `mediaSize` inside `bounds`, shifted so
+    /// the normalized `offset` part of the media stays visible.
+    static func fillFrame(mediaSize: CGSize, bounds: CGRect, offset: CGPoint) -> CGRect {
+        guard mediaSize.width > 0, mediaSize.height > 0, bounds.width > 0, bounds.height > 0 else {
+            return bounds
+        }
+
+        let scale = max(bounds.width / mediaSize.width, bounds.height / mediaSize.height)
+        let size = CGSize(width: mediaSize.width * scale, height: mediaSize.height * scale)
+        let clampedX = min(max(offset.x, 0), 1)
+        let clampedY = min(max(offset.y, 0), 1)
+        let origin = CGPoint(
+            x: bounds.minX + (bounds.width - size.width) * clampedX,
+            y: bounds.minY + (bounds.height - size.height) * clampedY
+        )
+        return CGRect(origin: origin, size: size)
+    }
 }
 
-/// Which part of the media stays visible when Fill crops it: e.g. a portrait
-/// character standing on the right side of the artwork can be kept on screen
-/// by aligning right.
+/// Preset crop positions; each maps to a normalized crop offset.
 enum WallpaperAlignment: String, CaseIterable, Equatable {
     case center
     case left
@@ -18,34 +39,19 @@ enum WallpaperAlignment: String, CaseIterable, Equatable {
     case top
     case bottom
 
-    /// Aspect-fill rect for media of `mediaSize` inside `bounds`, positioned
-    /// so the aligned edge of the media stays visible.
-    func fillFrame(mediaSize: CGSize, bounds: CGRect) -> CGRect {
-        guard mediaSize.width > 0, mediaSize.height > 0, bounds.width > 0, bounds.height > 0 else {
-            return bounds
-        }
-
-        let scale = max(bounds.width / mediaSize.width, bounds.height / mediaSize.height)
-        let size = CGSize(width: mediaSize.width * scale, height: mediaSize.height * scale)
-        var origin = CGPoint(
-            x: bounds.midX - size.width / 2,
-            y: bounds.midY - size.height / 2
-        )
-
+    var cropOffset: CGPoint {
         switch self {
         case .center:
-            break
+            return CGPoint(x: 0.5, y: 0.5)
         case .left:
-            origin.x = bounds.minX
+            return CGPoint(x: 0, y: 0.5)
         case .right:
-            origin.x = bounds.maxX - size.width
+            return CGPoint(x: 1, y: 0.5)
         case .top:
-            origin.y = bounds.maxY - size.height
+            return CGPoint(x: 0.5, y: 1)
         case .bottom:
-            origin.y = bounds.minY
+            return CGPoint(x: 0.5, y: 0)
         }
-
-        return CGRect(origin: origin, size: size)
     }
 }
 
