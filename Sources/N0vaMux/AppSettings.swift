@@ -14,7 +14,10 @@ final class AppSettings {
         static let autoLockScreenPoster = "autoLockScreenPoster"
         static let screenSaverMode = "screenSaverMode"
         static let favoriteCustomTitles = "favoriteCustomTitles"
+        static let wallpaperCustomTitles = "wallpaperCustomTitles"
         static let wallpaperAlignment = "wallpaperAlignment"
+        static let wallpaperCropOffsetX = "wallpaperCropOffsetX"
+        static let wallpaperCropOffsetY = "wallpaperCropOffsetY"
     }
 
     private let defaults: UserDefaults
@@ -132,18 +135,38 @@ final class AppSettings {
         }
     }
 
-    var wallpaperAlignment: WallpaperAlignment {
+    // User-chosen display names for all wallpaper menus, keyed by choice ID.
+    var wallpaperCustomTitles: [String: String] {
         get {
-            guard
-                let rawValue = defaults.string(forKey: Key.wallpaperAlignment),
-                let alignment = WallpaperAlignment(rawValue: rawValue)
-            else {
-                return .center
-            }
-            return alignment
+            defaults.dictionary(forKey: Key.wallpaperCustomTitles) as? [String: String] ?? [:]
         }
         set {
-            defaults.set(newValue.rawValue, forKey: Key.wallpaperAlignment)
+            defaults.set(newValue, forKey: Key.wallpaperCustomTitles)
+        }
+    }
+
+    var wallpaperCropOffset: CGPoint {
+        get {
+            if defaults.object(forKey: Key.wallpaperCropOffsetX) != nil {
+                return CGPoint(
+                    x: defaults.double(forKey: Key.wallpaperCropOffsetX),
+                    y: defaults.double(forKey: Key.wallpaperCropOffsetY)
+                )
+            }
+
+            // Migrate from the older five-way alignment preset if present.
+            if
+                let rawValue = defaults.string(forKey: Key.wallpaperAlignment),
+                let alignment = WallpaperAlignment(rawValue: rawValue)
+            {
+                return alignment.cropOffset
+            }
+
+            return WallpaperConfiguration.centeredCropOffset
+        }
+        set {
+            defaults.set(Double(newValue.x), forKey: Key.wallpaperCropOffsetX)
+            defaults.set(Double(newValue.y), forKey: Key.wallpaperCropOffsetY)
         }
     }
 
@@ -163,6 +186,15 @@ final class AppSettings {
             return nil
         }
         return URL(fileURLWithPath: path)
+    }
+
+    func displayVideoURLs() -> [String: URL] {
+        displayVideoPaths().compactMapValues { path in
+            guard !path.isEmpty else {
+                return nil
+            }
+            return URL(fileURLWithPath: path)
+        }
     }
 
     func setVideoURL(_ videoURL: URL?, forDisplayKey displayKey: String) {

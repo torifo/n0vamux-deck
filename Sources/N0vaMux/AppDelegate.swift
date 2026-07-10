@@ -2,6 +2,8 @@ import AppKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private static let shuffleRotationInterval: TimeInterval = 10 * 60
+
     private var windowManager: WallpaperWindowManager?
     private var screenMonitor: ScreenTopologyMonitor?
     private var statusBarController: StatusBarController?
@@ -9,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var remoteWallpaperSource: RemoteWallpaperSource?
     private var sleepPreventionController: SleepPreventionController?
     private var screenSaverModeController: ScreenSaverModeController?
+    private var globalShortcutController: GlobalShortcutController?
+    private var positionPanelController: WallpaperPositionPanelController?
+    private var shuffleRotationTimer: Timer?
     private let settings = AppSettings()
     private let lockScreenPosterExporter = LockScreenPosterExporter()
 
@@ -19,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let remoteWallpaperSource = RemoteWallpaperSource(titleLanguage: settings.titleLanguage)
         var configuration = AppConfiguration.parse(arguments: CommandLine.arguments)
         configuration.scalingMode = settings.scalingMode
-        configuration.alignment = settings.wallpaperAlignment
+        configuration.cropOffset = settings.wallpaperCropOffset
         if configuration.videoURL == nil {
             configuration.videoURL = existingURL(settings.globalVideoURL)
         }
@@ -31,8 +36,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             wallpapers: wallpaperLibrary.items(),
             remoteWallpapers: [],
             initialScalingMode: configuration.scalingMode,
-            initialAlignment: configuration.alignment,
+            initialCropOffset: configuration.cropOffset,
             favoriteCustomTitles: settings.favoriteCustomTitles,
+            wallpaperCustomTitles: settings.wallpaperCustomTitles,
+            remoteDownloadDirectory: wallpaperLibrary.remoteDownloadDirectory(),
+            globalVideoURL: settings.globalVideoURL,
+            displayVideoURLs: currentDisplayVideoURLsByScreenNumber(),
             selectedShuffleChoiceIDs: settings.selectedShuffleChoiceIDs,
             favoriteChoiceIDs: settings.favoriteChoiceIDs,
             enabledGames: settings.enabledGames,
@@ -42,10 +51,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             autoLockScreenPosterEnabled: settings.autoLockScreenPoster,
             screenSaverModeEnabled: settings.screenSaverMode,
             onSelectWallpaper: { [weak self, weak manager] item, screenNumber in
+                self?.stopShuffleRotation()
                 manager?.setVideoURL(item.url, for: screenNumber)
                 self?.saveVideoURL(item.url, for: screenNumber)
             },
             onSelectRemoteWallpaper: { [weak self] item, screenNumber in
+                self?.stopShuffleRotation()
                 self?.selectRemoteWallpaper(item, for: screenNumber)
             },
             onClearDisplayWallpaper: { [weak self, weak manager] screenNumber in
@@ -57,8 +68,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onOpenVideo: { [weak self, weak manager] in
                 Self.openVideo { url in
+                    self?.stopShuffleRotation()
                     manager?.setVideoURL(url)
                     self?.settings.globalVideoURL = url
+                    self?.settings.clearAllDisplayVideoURLs()
+                    self?.refreshCurrentWallpaperHighlights()
                 }
             },
             onImportVideos: { [weak self, weak manager, weak wallpaperLibrary, weak statusBarController] in
@@ -69,8 +83,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let items = (try? wallpaperLibrary.importVideos(from: urls)) ?? wallpaperLibrary.items()
                     statusBarController?.setWallpapers(items)
                     if let firstItem = items.first {
+                        self?.stopShuffleRotation()
                         manager?.setVideoURL(firstItem.url)
                         self?.settings.globalVideoURL = firstItem.url
+                        self?.settings.clearAllDisplayVideoURLs()
+                        self?.refreshCurrentWallpaperHighlights()
                     }
                 }
             },
@@ -87,12 +104,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.settings.scalingMode = scalingMode
                 manager?.setScalingMode(scalingMode)
             },
-            onSetAlignment: { [weak self, weak manager] alignment in
-                self?.settings.wallpaperAlignment = alignment
-                manager?.setAlignment(alignment)
+            onSetCropOffset: { [weak self, weak manager] offset in
+                self?.settings.wallpaperCropOffset = offset
+                manager?.setCropOffset(offset)
+            },
+            onOpenPositionAdjuster: { [weak self] in
+                self?.openPositionAdjuster()
             },
             onUpdateFavoriteCustomTitles: { [weak self] titles in
                 self?.settings.favoriteCustomTitles = titles
+            },
+            onUpdateWallpaperCustomTitles: { [weak self] titles in
+                self?.settings.wallpaperCustomTitles = titles
             },
             onToggleLaunchAtLogin: { [weak self] in
                 self?.toggleLaunchAtLogin()
@@ -105,6 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onToggleScreenSaverMode: { [weak self] in
                 self?.toggleScreenSaverMode()
+            },
+            onStartScreenSaverNow: { [weak self] in
+                self?.startScreenSaverNow()
             },
             onSetTitleLanguage: { [weak self] language in
                 self?.setTitleLanguage(language)
@@ -124,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 manager.syncWithCurrentScreens(rebuild: true)
                 self?.applyDisplaySettings(to: manager)
+                self?.refreshCurrentWallpaperHighlights()
             }
         )
         let sleepPreventionController = SleepPreventionController(isEnabled: settings.preventDisplaySleepOnPower)
@@ -133,6 +160,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 manager?.currentScreenConfigurations() ?? []
             }
         )
+        let globalShortcutController = GlobalShortcutController { [weak self] in
+            self?.startScreenSaverNow()
+        }
         let monitor = ScreenTopologyMonitor { [weak self, weak manager, weak statusBarController] in
             guard let manager else {
                 return
@@ -141,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Reapply saved per-display wallpapers so a reattached monitor
             // gets its own wallpaper back instead of the global one.
             self?.applyDisplaySettings(to: manager)
+            self?.refreshCurrentWallpaperHighlights()
             statusBarController?.refreshDisplays()
         }
 
@@ -151,12 +182,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.remoteWallpaperSource = remoteWallpaperSource
         self.sleepPreventionController = sleepPreventionController
         self.screenSaverModeController = screenSaverModeController
+        self.globalShortcutController = globalShortcutController
 
         applyDisplaySettings(to: manager)
         manager.syncWithCurrentScreens()
         monitor.start()
         sleepPreventionController.startMonitoring()
         screenSaverModeController.startMonitoring()
+        globalShortcutController.start()
         refreshRemoteCatalog()
         applyAutoLockScreenPosterIfEnabled()
     }
@@ -174,11 +207,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        globalShortcutController?.stop()
         screenSaverModeController?.stop()
         sleepPreventionController?.stop()
         screenMonitor?.stop()
         windowManager?.closeAll()
         restoreOriginalDesktopPictures()
+    }
+
+    private func startScreenSaverNow() {
+        screenSaverModeController?.presentNow()
     }
 
     /// Puts back the macOS desktop pictures that Set Lock Screen Poster
@@ -264,6 +302,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func shuffleWallpapers(_ choices: [WallpaperChoice], for screenNumber: NSNumber?) {
+        scheduleShuffleRotation(choices, for: screenNumber)
+        applyShuffledWallpaper(choices, for: screenNumber)
+    }
+
+    private func applyShuffledWallpaper(_ choices: [WallpaperChoice], for screenNumber: NSNumber?) {
         if screenNumber == nil {
             shuffleWallpapersPerDisplay(choices)
             return
@@ -274,6 +317,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         apply(choice, to: screenNumber)
+    }
+
+    private func scheduleShuffleRotation(_ choices: [WallpaperChoice], for screenNumber: NSNumber?) {
+        shuffleRotationTimer?.invalidate()
+        let timer = Timer(timeInterval: Self.shuffleRotationInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.applyShuffledWallpaper(choices, for: screenNumber)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        shuffleRotationTimer = timer
+    }
+
+    private func stopShuffleRotation() {
+        shuffleRotationTimer?.invalidate()
+        shuffleRotationTimer = nil
     }
 
     private func shuffleWallpapersPerDisplay(_ choices: [WallpaperChoice]) {
@@ -329,6 +388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func saveVideoURL(_ videoURL: URL, for screenNumber: NSNumber?) {
         defer {
+            refreshCurrentWallpaperHighlights()
             // Keep the lock screen poster in sync with wallpaper changes.
             applyAutoLockScreenPosterIfEnabled()
         }
@@ -350,6 +410,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         settings.clearVideoURL(forDisplayKey: displayKey)
+        refreshCurrentWallpaperHighlights()
+    }
+
+    private func refreshCurrentWallpaperHighlights() {
+        statusBarController?.setCurrentWallpaperURLs(
+            globalVideoURL: settings.globalVideoURL,
+            displayVideoURLs: currentDisplayVideoURLsByScreenNumber()
+        )
+    }
+
+    private func currentDisplayVideoURLsByScreenNumber() -> [NSNumber: URL] {
+        var urls: [NSNumber: URL] = [:]
+        let displayURLs = settings.displayVideoURLs()
+        for screen in NSScreen.screens {
+            guard
+                let screenNumber = DisplayIdentity.screenNumber(for: screen),
+                let displayKey = DisplayIdentity.key(for: screen),
+                let url = displayURLs[displayKey]
+            else {
+                continue
+            }
+            urls[screenNumber] = url
+        }
+        return urls
     }
 
     private func toggleLaunchAtLogin() {
@@ -375,6 +459,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         setLockScreenPoster()
+    }
+
+    private func openPositionAdjuster() {
+        if positionPanelController == nil {
+            positionPanelController = WallpaperPositionPanelController { [weak self] offset in
+                self?.settings.wallpaperCropOffset = offset
+                self?.windowManager?.setCropOffset(offset)
+                self?.statusBarController?.setCropOffset(offset)
+            }
+        }
+        positionPanelController?.show(currentOffset: settings.wallpaperCropOffset, language: settings.titleLanguage)
     }
 
     private func toggleScreenSaverMode() {

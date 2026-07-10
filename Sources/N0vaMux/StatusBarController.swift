@@ -54,6 +54,7 @@ private enum MenuText {
     case perDisplayWallpapers
     case shuffle
     case favorites
+    case displayNames
     case games
     case language
     case refreshCatalog
@@ -63,6 +64,7 @@ private enum MenuText {
     case setLockScreenPoster
     case autoLockScreenPoster
     case screenSaverMode
+    case startScreenSaverNow
     case resyncDisplays
     case quit
     case localVideos
@@ -75,12 +77,15 @@ private enum MenuText {
     case showWallpapersFrom
     case noFavoritesYet
     case manageFavorites
+    case editDisplayNames
     case shuffleAll
     case shuffleSelected
     case shuffleFavorites
     case scaling
     case position
+    case positionCustom
     case renameFavoritePrompt
+    case renameWallpaperPrompt
     case launchAtLogin
     case preventDisplaySleepOnPower
     case mainDisplay
@@ -104,12 +109,15 @@ final class StatusBarController {
     private let onSetLockScreenPoster: () -> Void
     private let onRefreshRemoteCatalog: () -> Void
     private let onSetScalingMode: (WallpaperScalingMode) -> Void
-    private let onSetAlignment: (WallpaperAlignment) -> Void
+    private let onSetCropOffset: (CGPoint) -> Void
+    private let onOpenPositionAdjuster: () -> Void
     private let onUpdateFavoriteCustomTitles: ([String: String]) -> Void
+    private let onUpdateWallpaperCustomTitles: ([String: String]) -> Void
     private let onToggleLaunchAtLogin: () -> Void
     private let onTogglePreventDisplaySleepOnPower: () -> Void
     private let onToggleAutoLockScreenPoster: () -> Void
     private let onToggleScreenSaverMode: () -> Void
+    private let onStartScreenSaverNow: () -> Void
     private let onSetTitleLanguage: (WallpaperTitleLanguage) -> Void
     private let onUpdateSelectedShuffleChoices: (Set<String>) -> Void
     private let onUpdateFavoriteChoices: (Set<String>) -> Void
@@ -119,11 +127,17 @@ final class StatusBarController {
     private let displaysMenu = NSMenu(title: "Displays")
     private let shuffleMenu = NSMenu(title: "Shuffle")
     private let favoritesMenu = NSMenu(title: "Favorites")
+    private let displayNamesMenu = NSMenu(title: "Display Names")
     private let gamesMenu = NSMenu(title: "Games")
     private let languageMenu = NSMenu(title: "Language")
+    private var wallpapersMenuItem: NSMenuItem?
+    private var displaysMenuItem: NSMenuItem?
     private var choicesByID: [String: WallpaperChoice] = [:]
     private var localWallpapers: [WallpaperItem] = []
     private var remoteWallpapers: [RemoteWallpaperItem] = []
+    private let remoteDownloadDirectory: URL
+    private var globalVideoURL: URL?
+    private var displayVideoURLs: [NSNumber: URL]
     private var remoteStatusTitle: String?
     private var remoteStatusMenuItem: NSMenuItem?
     private var selectedShuffleChoiceIDs: Set<String> = []
@@ -142,15 +156,21 @@ final class StatusBarController {
     private var scalingItems: [WallpaperScalingMode: NSMenuItem] = [:]
     private var currentScalingMode: WallpaperScalingMode
     private var alignmentItems: [WallpaperAlignment: NSMenuItem] = [:]
-    private var currentAlignment: WallpaperAlignment
+    private var customPositionItem: NSMenuItem?
+    private var currentCropOffset: CGPoint
     private var favoriteCustomTitles: [String: String]
+    private var wallpaperCustomTitles: [String: String]
 
     init(
         wallpapers: [WallpaperItem],
         remoteWallpapers: [RemoteWallpaperItem],
         initialScalingMode: WallpaperScalingMode,
-        initialAlignment: WallpaperAlignment,
+        initialCropOffset: CGPoint,
         favoriteCustomTitles: [String: String],
+        wallpaperCustomTitles: [String: String],
+        remoteDownloadDirectory: URL,
+        globalVideoURL: URL?,
+        displayVideoURLs: [NSNumber: URL],
         selectedShuffleChoiceIDs: Set<String>,
         favoriteChoiceIDs: Set<String>,
         enabledGames: Set<WallpaperGame>,
@@ -169,12 +189,15 @@ final class StatusBarController {
         onSetLockScreenPoster: @escaping () -> Void,
         onRefreshRemoteCatalog: @escaping () -> Void,
         onSetScalingMode: @escaping (WallpaperScalingMode) -> Void,
-        onSetAlignment: @escaping (WallpaperAlignment) -> Void,
+        onSetCropOffset: @escaping (CGPoint) -> Void,
+        onOpenPositionAdjuster: @escaping () -> Void,
         onUpdateFavoriteCustomTitles: @escaping ([String: String]) -> Void,
+        onUpdateWallpaperCustomTitles: @escaping ([String: String]) -> Void,
         onToggleLaunchAtLogin: @escaping () -> Void,
         onTogglePreventDisplaySleepOnPower: @escaping () -> Void,
         onToggleAutoLockScreenPoster: @escaping () -> Void,
         onToggleScreenSaverMode: @escaping () -> Void,
+        onStartScreenSaverNow: @escaping () -> Void,
         onSetTitleLanguage: @escaping (WallpaperTitleLanguage) -> Void,
         onUpdateSelectedShuffleChoices: @escaping (Set<String>) -> Void,
         onUpdateFavoriteChoices: @escaping (Set<String>) -> Void,
@@ -182,8 +205,12 @@ final class StatusBarController {
         onResync: @escaping () -> Void
     ) {
         currentScalingMode = initialScalingMode
-        currentAlignment = initialAlignment
+        currentCropOffset = initialCropOffset
         self.favoriteCustomTitles = favoriteCustomTitles
+        self.wallpaperCustomTitles = wallpaperCustomTitles
+        self.remoteDownloadDirectory = remoteDownloadDirectory
+        self.globalVideoURL = globalVideoURL
+        self.displayVideoURLs = displayVideoURLs
         self.selectedShuffleChoiceIDs = selectedShuffleChoiceIDs
         self.favoriteChoiceIDs = favoriteChoiceIDs
         self.enabledGames = enabledGames
@@ -202,12 +229,15 @@ final class StatusBarController {
         self.onSetLockScreenPoster = onSetLockScreenPoster
         self.onRefreshRemoteCatalog = onRefreshRemoteCatalog
         self.onSetScalingMode = onSetScalingMode
-        self.onSetAlignment = onSetAlignment
+        self.onSetCropOffset = onSetCropOffset
+        self.onOpenPositionAdjuster = onOpenPositionAdjuster
         self.onUpdateFavoriteCustomTitles = onUpdateFavoriteCustomTitles
+        self.onUpdateWallpaperCustomTitles = onUpdateWallpaperCustomTitles
         self.onToggleLaunchAtLogin = onToggleLaunchAtLogin
         self.onTogglePreventDisplaySleepOnPower = onTogglePreventDisplaySleepOnPower
         self.onToggleAutoLockScreenPoster = onToggleAutoLockScreenPoster
         self.onToggleScreenSaverMode = onToggleScreenSaverMode
+        self.onStartScreenSaverNow = onStartScreenSaverNow
         self.onSetTitleLanguage = onSetTitleLanguage
         self.onUpdateSelectedShuffleChoices = onUpdateSelectedShuffleChoices
         self.onUpdateFavoriteChoices = onUpdateFavoriteChoices
@@ -224,6 +254,12 @@ final class StatusBarController {
     func setRemoteWallpapers(_ wallpapers: [RemoteWallpaperItem]) {
         remoteWallpapers = wallpapers
         remoteStatusTitle = nil
+        rebuildWallpapersMenu()
+    }
+
+    func setCurrentWallpaperURLs(globalVideoURL: URL?, displayVideoURLs: [NSNumber: URL]) {
+        self.globalVideoURL = globalVideoURL
+        self.displayVideoURLs = displayVideoURLs
         rebuildWallpapersMenu()
     }
 
@@ -300,6 +336,7 @@ final class StatusBarController {
         displaysMenu.title = text(.perDisplayWallpapers)
         shuffleMenu.title = text(.shuffle)
         favoritesMenu.title = text(.favorites)
+        displayNamesMenu.title = text(.displayNames)
         gamesMenu.title = text(.games)
         languageMenu.title = text(.language)
         item.length = NSStatusItem.squareLength
@@ -314,9 +351,11 @@ final class StatusBarController {
         let menu = NSMenu()
         let wallpapersItem = NSMenuItem(title: text(.allDisplaysWallpaper), action: nil, keyEquivalent: "")
         wallpapersItem.submenu = wallpapersMenu
+        wallpapersMenuItem = wallpapersItem
         menu.addItem(wallpapersItem)
         let displaysItem = NSMenuItem(title: text(.perDisplayWallpapers), action: nil, keyEquivalent: "")
         displaysItem.submenu = displaysMenu
+        displaysMenuItem = displaysItem
         menu.addItem(displaysItem)
         let shuffleItem = NSMenuItem(title: text(.shuffle), action: nil, keyEquivalent: "")
         shuffleItem.submenu = shuffleMenu
@@ -324,6 +363,9 @@ final class StatusBarController {
         let favoritesItem = NSMenuItem(title: text(.favorites), action: nil, keyEquivalent: "")
         favoritesItem.submenu = favoritesMenu
         menu.addItem(favoritesItem)
+        let displayNamesItem = NSMenuItem(title: text(.displayNames), action: nil, keyEquivalent: "")
+        displayNamesItem.submenu = displayNamesMenu
+        menu.addItem(displayNamesItem)
         let gamesItem = NSMenuItem(title: text(.games), action: nil, keyEquivalent: "")
         gamesItem.submenu = gamesMenu
         menu.addItem(gamesItem)
@@ -334,9 +376,10 @@ final class StatusBarController {
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: text(.playVideoOnce), action: #selector(openVideo), keyEquivalent: "o"))
         menu.addItem(NSMenuItem(title: text(.addVideosToLibrary), action: #selector(importVideos), keyEquivalent: "i"))
-        menu.addItem(NSMenuItem(title: text(.openWallpaperFolder), action: #selector(openWallpaperFolder), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: text(.openWallpaperFolder), action: #selector(openWallpaperFolder), keyEquivalent: "f"))
         menu.addItem(autoLockScreenPosterMenuItem())
         menu.addItem(screenSaverModeMenuItem())
+        menu.addItem(startScreenSaverNowMenuItem())
         menu.addItem(scalingMenuItem())
         menu.addItem(alignmentMenuItem())
         menu.addItem(launchAtLoginMenuItem())
@@ -356,9 +399,11 @@ final class StatusBarController {
         rebuildDisplaysMenu()
         rebuildShuffleMenu()
         rebuildFavoritesMenu()
+        rebuildDisplayNamesMenu()
         rebuildGamesMenu()
         rebuildLanguageMenu()
         updateScalingState()
+        updateWallpaperSummaryTitles()
     }
 
     // MARK: - Game filtering
@@ -456,15 +501,16 @@ final class StatusBarController {
             let item = NSMenuItem(title: self.displayTitle(for: choice), action: #selector(self.selectChoice(_:)), keyEquivalent: "")
             item.representedObject = choice.id
             item.target = self
+            self.applyCurrentWallpaperHighlight(to: item, choice: choice, screenNumber: nil)
             return item
         }
 
-        selectedShuffleChoiceIDs = selectedShuffleChoiceIDs.filter { choicesByID[$0] != nil }
-        favoriteChoiceIDs = favoriteChoiceIDs.filter { choicesByID[$0] != nil }
         rebuildDisplaysMenu()
         rebuildShuffleMenu()
         rebuildFavoritesMenu()
+        rebuildDisplayNamesMenu()
         rebuildGamesMenu()
+        updateWallpaperSummaryTitles()
     }
 
     private func rebuildChoiceIndex() {
@@ -487,7 +533,7 @@ final class StatusBarController {
                 continue
             }
 
-            let item = NSMenuItem(title: displayTitle(for: screen, index: index), action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: displayMenuTitle(for: screen, index: index), action: nil, keyEquivalent: "")
             item.submenu = displayMenu(for: screenNumber)
             displaysMenu.addItem(item)
         }
@@ -499,6 +545,9 @@ final class StatusBarController {
         let useGlobal = NSMenuItem(title: text(.useGlobalWallpaper), action: #selector(clearDisplayWallpaper(_:)), keyEquivalent: "")
         useGlobal.representedObject = screenNumber
         useGlobal.target = self
+        if displayVideoURLs[screenNumber] == nil {
+            applyCurrentWallpaperHighlight(to: useGlobal)
+        }
         menu.addItem(useGlobal)
 
         menu.addItem(.separator())
@@ -512,9 +561,10 @@ final class StatusBarController {
             menu.addItem(.separator())
             addDisabledItem(title: text(.favoriteWallpapers), to: menu)
             for choice in favoriteChoices {
-                let item = NSMenuItem(title: displayTitle(for: choice), action: #selector(selectDisplayWallpaper(_:)), keyEquivalent: "")
+                let item = NSMenuItem(title: favoriteDisplayTitle(for: choice), action: #selector(selectDisplayWallpaper(_:)), keyEquivalent: "")
                 item.representedObject = DisplayWallpaperSelection(screenNumber: screenNumber, choiceID: choice.id)
                 item.target = self
+                applyCurrentWallpaperHighlight(to: item, choice: choice, screenNumber: screenNumber)
                 menu.addItem(item)
             }
         }
@@ -523,6 +573,7 @@ final class StatusBarController {
             let item = NSMenuItem(title: self.displayTitle(for: choice), action: #selector(self.selectDisplayWallpaper(_:)), keyEquivalent: "")
             item.representedObject = DisplayWallpaperSelection(screenNumber: screenNumber, choiceID: choice.id)
             item.target = self
+            self.applyCurrentWallpaperHighlight(to: item, choice: choice, screenNumber: screenNumber)
             return item
         }
 
@@ -599,7 +650,7 @@ final class StatusBarController {
         } else {
             addDisabledItem(title: text(.favoriteWallpapers), to: favoritesMenu)
             for choice in favoriteChoices {
-                let item = NSMenuItem(title: displayTitle(for: choice), action: #selector(selectFavoriteWallpaper(_:)), keyEquivalent: "")
+                let item = NSMenuItem(title: favoriteDisplayTitle(for: choice), action: #selector(selectFavoriteWallpaper(_:)), keyEquivalent: "")
                 item.representedObject = choice.id
                 item.target = self
                 favoritesMenu.addItem(item)
@@ -613,7 +664,7 @@ final class StatusBarController {
             addDisabledItem(title: text(.noWallpapersAvailable), to: manageMenu)
         } else {
             addWallpaperSections(to: manageMenu) { choice in
-                let item = NSMenuItem(title: self.displayTitle(for: choice), action: #selector(self.toggleFavoriteChoice(_:)), keyEquivalent: "")
+                let item = NSMenuItem(title: self.favoriteDisplayTitle(for: choice), action: #selector(self.toggleFavoriteChoice(_:)), keyEquivalent: "")
                 item.representedObject = choice.id
                 item.target = self
                 item.state = self.favoriteChoiceIDs.contains(choice.id) ? .on : .off
@@ -622,6 +673,27 @@ final class StatusBarController {
         }
         manageItem.submenu = manageMenu
         favoritesMenu.addItem(manageItem)
+    }
+
+    private func rebuildDisplayNamesMenu() {
+        displayNamesMenu.removeAllItems()
+
+        addDisabledItem(title: text(.editDisplayNames), to: displayNamesMenu)
+
+        if visibleChoices.isEmpty {
+            displayNamesMenu.addItem(.separator())
+            addDisabledItem(title: text(.noWallpapersAvailable), to: displayNamesMenu)
+            return
+        }
+
+        displayNamesMenu.addItem(.separator())
+        addWallpaperSections(to: displayNamesMenu) { choice in
+            let item = NSMenuItem(title: self.displayTitle(for: choice), action: #selector(self.renameWallpaper(_:)), keyEquivalent: "")
+            item.representedObject = choice.id
+            item.target = self
+            item.state = self.wallpaperCustomTitles[choice.id] == nil ? .off : .on
+            return item
+        }
     }
 
     private func addShuffleItems(to menu: NSMenu, screenNumber: NSNumber?) {
@@ -661,6 +733,118 @@ final class StatusBarController {
         menu.addItem(item)
     }
 
+    private func applyCurrentWallpaperHighlight(to item: NSMenuItem, choice: WallpaperChoice, screenNumber: NSNumber?) {
+        guard
+            let selectedURL = selectedVideoURL(for: screenNumber),
+            choiceMatchesSelectedURL(choice, selectedURL: selectedURL)
+        else {
+            return
+        }
+
+        applyCurrentWallpaperHighlight(to: item)
+    }
+
+    private func applyCurrentWallpaperHighlight(to item: NSMenuItem) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize),
+            .backgroundColor: NSColor.selectedContentBackgroundColor.withAlphaComponent(0.22),
+            .foregroundColor: NSColor.labelColor
+        ]
+        item.attributedTitle = NSAttributedString(string: item.title, attributes: attributes)
+    }
+
+    private func updateWallpaperSummaryTitles() {
+        wallpapersMenuItem?.title = summaryTitle(
+            base: text(.allDisplaysWallpaper),
+            detail: selectedVideoURL(for: nil).flatMap(displayNameForSelectedURL) ?? "-"
+        )
+
+        let overrideCount = displayVideoURLs.count
+        let displaysDetail: String
+        if overrideCount == 0 {
+            displaysDetail = text(.useGlobalWallpaper)
+        } else {
+            displaysDetail = currentTitleLanguage == .japanese
+                ? "\(overrideCount)画面を個別設定"
+                : "\(overrideCount) display override\(overrideCount == 1 ? "" : "s")"
+        }
+        displaysMenuItem?.title = summaryTitle(base: text(.perDisplayWallpapers), detail: displaysDetail)
+    }
+
+    private func summaryTitle(base: String, detail: String) -> String {
+        "\(base): \(shortened(detail, limit: 28))"
+    }
+
+    private func displayNameForSelectedURL(_ url: URL) -> String {
+        for choice in visibleChoices where choiceMatchesSelectedURL(choice, selectedURL: url) {
+            return displayTitle(for: choice)
+        }
+        return url.deletingPathExtension().lastPathComponent
+    }
+
+    private func selectedVideoURL(for screenNumber: NSNumber?) -> URL? {
+        guard let screenNumber else {
+            return globalVideoURL
+        }
+        return displayVideoURLs[screenNumber] ?? globalVideoURL
+    }
+
+    private func choiceMatchesSelectedURL(_ choice: WallpaperChoice, selectedURL: URL) -> Bool {
+        let selectedPath = selectedURL.standardizedFileURL.path
+        switch choice {
+        case .local(let item):
+            return item.url.standardizedFileURL.path == selectedPath
+        case .remote(let item):
+            return expectedDownloadedPaths(for: item).contains(selectedPath)
+                || expectedExtractionDirectories(for: item).contains { selectedPath.hasPrefix($0) }
+        }
+    }
+
+    private func expectedDownloadedPaths(for item: RemoteWallpaperItem) -> Set<String> {
+        let filename = officialFilename(for: item)
+        switch item.source {
+        case .legacyMirror:
+            return [remoteDownloadDirectory.appendingPathComponent("\(safeFilename(item.title)).mp4").standardizedFileURL.path]
+        case .directVideo(let url):
+            let extensionName = url.pathExtension.isEmpty ? "mp4" : url.pathExtension
+            return [remoteDownloadDirectory.appendingPathComponent("\(filename).\(extensionName)").standardizedFileURL.path]
+        case .officialNDF:
+            return [remoteDownloadDirectory.appendingPathComponent("\(filename).mp4").standardizedFileURL.path]
+        case .webImage(let url):
+            let extensionName = url.pathExtension.isEmpty ? "png" : url.pathExtension
+            return [remoteDownloadDirectory.appendingPathComponent("\(filename).\(extensionName)").standardizedFileURL.path]
+        case .webZip:
+            return []
+        }
+    }
+
+    private func expectedExtractionDirectories(for item: RemoteWallpaperItem) -> [String] {
+        guard case .webZip = item.source else {
+            return []
+        }
+        return [remoteDownloadDirectory.appendingPathComponent(officialFilename(for: item), isDirectory: true).standardizedFileURL.path + "/"]
+    }
+
+    private func officialFilename(for item: RemoteWallpaperItem) -> String {
+        safeFilename("\(item.game.displayName) - \(item.title)")
+    }
+
+    private func safeFilename(_ title: String) -> String {
+        let invalidCharacters = CharacterSet(charactersIn: "/\\:?%*|\"<>")
+        let cleaned = title
+            .components(separatedBy: invalidCharacters)
+            .joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "N0va Wallpaper" : cleaned
+    }
+
+    private func shortened(_ text: String, limit: Int) -> String {
+        guard text.count > limit else {
+            return text
+        }
+        return String(text.prefix(limit - 1)) + "..."
+    }
+
     private func text(_ key: MenuText) -> String {
         switch (currentTitleLanguage, key) {
         case (.english, .allDisplaysWallpaper): return "All Displays Wallpaper"
@@ -671,6 +855,8 @@ final class StatusBarController {
         case (.japanese, .shuffle): return "シャッフル"
         case (.english, .favorites): return "Favorites"
         case (.japanese, .favorites): return "お気に入り"
+        case (.english, .displayNames): return "Display Names"
+        case (.japanese, .displayNames): return "表示名"
         case (.english, .games): return "Games"
         case (.japanese, .games): return "ゲーム"
         case (.english, .language): return "Language"
@@ -687,8 +873,10 @@ final class StatusBarController {
         case (.japanese, .setLockScreenPoster): return "ロック画面に壁紙を設定"
         case (.english, .autoLockScreenPoster): return "Auto-Apply Lock Screen Wallpaper"
         case (.japanese, .autoLockScreenPoster): return "ロック画面にも壁紙を適用"
-        case (.english, .screenSaverMode): return "Fullscreen Wallpaper When Idle"
-        case (.japanese, .screenSaverMode): return "アイドル時に壁紙を全画面表示"
+        case (.english, .screenSaverMode): return "Screen Saver Mode When Idle"
+        case (.japanese, .screenSaverMode): return "アイドル時にスクリーンセーバーモード"
+        case (.english, .startScreenSaverNow): return "Screen Saver Mode Now"
+        case (.japanese, .startScreenSaverNow): return "今すぐスクリーンセーバーモード"
         case (.english, .resyncDisplays): return "Resync Displays"
         case (.japanese, .resyncDisplays): return "ディスプレイを再同期"
         case (.english, .quit): return "Quit N0vaMux"
@@ -713,6 +901,8 @@ final class StatusBarController {
         case (.japanese, .noFavoritesYet): return "お気に入りはまだありません"
         case (.english, .manageFavorites): return "Manage Favorites"
         case (.japanese, .manageFavorites): return "お気に入りを管理"
+        case (.english, .editDisplayNames): return "Edit Wallpaper Display Names"
+        case (.japanese, .editDisplayNames): return "壁紙の表示名を編集"
         case (.english, .shuffleAll): return "Shuffle All"
         case (.japanese, .shuffleAll): return "すべてからシャッフル"
         case (.english, .shuffleSelected): return "Shuffle Checked Wallpapers"
@@ -723,8 +913,12 @@ final class StatusBarController {
         case (.japanese, .scaling): return "表示方法"
         case (.english, .position): return "Position"
         case (.japanese, .position): return "表示位置"
+        case (.english, .positionCustom): return "Custom Adjustment..."
+        case (.japanese, .positionCustom): return "カスタム調整..."
         case (.english, .renameFavoritePrompt): return "Name this favorite:"
         case (.japanese, .renameFavoritePrompt): return "お気に入りの表示名を入力:"
+        case (.english, .renameWallpaperPrompt): return "Edit wallpaper display name:"
+        case (.japanese, .renameWallpaperPrompt): return "壁紙の表示名を入力:"
         case (.english, .launchAtLogin): return "Launch at Login"
         case (.japanese, .launchAtLogin): return "ログイン時に起動"
         case (.english, .preventDisplaySleepOnPower): return "Prevent Display Sleep on Power"
@@ -772,15 +966,31 @@ final class StatusBarController {
             alignmentItems[alignment] = item
         }
 
+        submenu.addItem(.separator())
+        let customItem = NSMenuItem(title: text(.positionCustom), action: #selector(openPositionAdjuster), keyEquivalent: "")
+        customItem.target = self
+        submenu.addItem(customItem)
+        customPositionItem = customItem
+
         parent.submenu = submenu
         updateAlignmentState()
         return parent
     }
 
     private func updateAlignmentState() {
+        var matchedPreset = false
         for (alignment, item) in alignmentItems {
-            item.state = alignment == currentAlignment ? .on : .off
+            let matches = alignment.cropOffset == currentCropOffset
+            item.state = matches ? .on : .off
+            matchedPreset = matchedPreset || matches
         }
+        customPositionItem?.state = matchedPreset ? .off : .on
+    }
+
+    /// Called back when the position adjuster panel moves the crop offset.
+    func setCropOffset(_ offset: CGPoint) {
+        currentCropOffset = offset
+        updateAlignmentState()
     }
 
     @objc private func setAlignment(_ sender: NSMenuItem) {
@@ -791,9 +1001,13 @@ final class StatusBarController {
             return
         }
 
-        currentAlignment = alignment
+        currentCropOffset = alignment.cropOffset
         updateAlignmentState()
-        onSetAlignment(alignment)
+        onSetCropOffset(alignment.cropOffset)
+    }
+
+    @objc private func openPositionAdjuster() {
+        onOpenPositionAdjuster()
     }
 
     private func launchAtLoginMenuItem() -> NSMenuItem {
@@ -813,7 +1027,7 @@ final class StatusBarController {
     }
 
     private func autoLockScreenPosterMenuItem() -> NSMenuItem {
-        let item = NSMenuItem(title: text(.autoLockScreenPoster), action: #selector(toggleAutoLockScreenPoster), keyEquivalent: "l")
+        let item = NSMenuItem(title: text(.autoLockScreenPoster), action: #selector(toggleAutoLockScreenPoster), keyEquivalent: "")
         item.target = self
         item.state = autoLockScreenPosterEnabled ? .on : .off
         autoLockScreenPosterItem = item
@@ -833,6 +1047,13 @@ final class StatusBarController {
         return item
     }
 
+    private func startScreenSaverNowMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: text(.startScreenSaverNow), action: #selector(startScreenSaverNow), keyEquivalent: "l")
+        item.keyEquivalentModifierMask = [.command, .option]
+        item.target = self
+        return item
+    }
+
     func setScreenSaverModeEnabled(_ enabled: Bool) {
         screenSaverModeEnabled = enabled
         screenSaverModeItem?.state = enabled ? .on : .off
@@ -844,6 +1065,10 @@ final class StatusBarController {
 
     @objc private func toggleAutoLockScreenPoster(_ sender: NSMenuItem) {
         onToggleAutoLockScreenPoster()
+    }
+
+    @objc private func startScreenSaverNow(_ sender: NSMenuItem) {
+        onStartScreenSaverNow()
     }
 
     @objc private func selectChoice(_ sender: NSMenuItem) {
@@ -939,6 +1164,7 @@ final class StatusBarController {
         onUpdateSelectedShuffleChoices(selectedShuffleChoiceIDs)
         rebuildShuffleMenu()
         rebuildDisplaysMenu()
+        rebuildDisplayNamesMenu()
     }
 
     @objc private func toggleFavoriteChoice(_ sender: NSMenuItem) {
@@ -959,6 +1185,7 @@ final class StatusBarController {
         rebuildFavoritesMenu()
         rebuildShuffleMenu()
         rebuildDisplaysMenu()
+        rebuildDisplayNamesMenu()
     }
 
     /// Lets the user pick their own display name when favoriting a wallpaper.
@@ -974,7 +1201,7 @@ final class StatusBarController {
         alert.addButton(withTitle: "Cancel")
 
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
-        field.stringValue = favoriteCustomTitles[id] ?? choice.title
+        field.stringValue = favoriteCustomTitles[id] ?? displayTitle(for: choice)
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
 
@@ -992,9 +1219,54 @@ final class StatusBarController {
         onUpdateFavoriteCustomTitles(favoriteCustomTitles)
     }
 
-    /// Display title honoring the user's custom favorite name.
+    @objc private func renameWallpaper(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else {
+            return
+        }
+
+        promptWallpaperName(for: id)
+        rebuildWallpapersMenu()
+    }
+
+    /// Lets the user edit the general display name without adding a favorite.
+    private func promptWallpaperName(for id: String) {
+        guard let choice = choicesByID[id] else {
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = text(.renameWallpaperPrompt)
+        alert.informativeText = choice.title
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        field.stringValue = wallpaperCustomTitles[id] ?? choice.title
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            return
+        }
+
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty || name == choice.title {
+            wallpaperCustomTitles.removeValue(forKey: id)
+        } else {
+            wallpaperCustomTitles[id] = name
+        }
+        onUpdateWallpaperCustomTitles(wallpaperCustomTitles)
+    }
+
+    /// Display title honoring the user's general custom name.
     private func displayTitle(for choice: WallpaperChoice) -> String {
-        favoriteCustomTitles[choice.id] ?? choice.title
+        wallpaperCustomTitles[choice.id] ?? choice.title
+    }
+
+    /// Display title inside Favorites, where favorite-specific names win.
+    private func favoriteDisplayTitle(for choice: WallpaperChoice) -> String {
+        favoriteCustomTitles[choice.id] ?? displayTitle(for: choice)
     }
 
     @objc private func selectFavoriteWallpaper(_ sender: NSMenuItem) {
@@ -1091,6 +1363,18 @@ final class StatusBarController {
         let size = "\(Int(frame.width))x\(Int(frame.height))"
         let role = screen == NSScreen.main ? text(.mainDisplay) : text(.display)
         return "\(role) \(index + 1) - \(size)"
+    }
+
+    private func displayMenuTitle(for screen: NSScreen, index: Int) -> String {
+        let base = displayTitle(for: screen, index: index)
+        guard
+            let screenNumber = Self.screenNumber(for: screen),
+            let url = selectedVideoURL(for: screenNumber)
+        else {
+            return base
+        }
+
+        return summaryTitle(base: base, detail: displayNameForSelectedURL(url))
     }
 
     private static func screenNumber(for screen: NSScreen) -> NSNumber? {

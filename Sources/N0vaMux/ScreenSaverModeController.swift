@@ -50,6 +50,13 @@ final class ScreenSaverModeController {
         dismissOverlay()
     }
 
+    func presentNow() {
+        guard overlayControllers.isEmpty else {
+            return
+        }
+        presentOverlay()
+    }
+
     private func tick() {
         guard isEnabled, overlayControllers.isEmpty, isConnectedToPower else {
             return
