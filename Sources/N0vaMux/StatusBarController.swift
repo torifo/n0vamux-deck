@@ -1,5 +1,18 @@
 import AppKit
 
+/// Forwards NSMenu open events; StatusBarController isn't an NSObject so it
+/// can't be a delegate directly.
+@MainActor
+final class MenuOpenObserver: NSObject, NSMenuDelegate {
+    private let onOpen: (NSMenu) -> Void
+    init(onOpen: @escaping (NSMenu) -> Void) {
+        self.onOpen = onOpen
+    }
+    func menuWillOpen(_ menu: NSMenu) {
+        onOpen(menu)
+    }
+}
+
 enum WallpaperChoice: Equatable {
     case local(WallpaperItem)
     case remote(RemoteWallpaperItem)
@@ -65,6 +78,7 @@ private enum MenuText {
     case autoLockScreenPoster
     case screenSaverMode
     case startScreenSaverNow
+    case screenSaverDelay
     case resyncDisplays
     case quit
     case localVideos
@@ -102,7 +116,10 @@ final class StatusBarController {
     private let onSelectWallpaper: (WallpaperItem, NSNumber?) -> Void
     private let onSelectRemoteWallpaper: (RemoteWallpaperItem, NSNumber?) -> Void
     private let onClearDisplayWallpaper: (NSNumber) -> Void
-    private let onShuffleWallpapers: ([WallpaperChoice], NSNumber?) -> Void
+    private let onShuffleWallpapers: ([WallpaperChoice], NSNumber?, String) -> Void
+    private let onToggleWallpaperMode: () -> Void
+    private let onRequestScope: (Bool) -> Void
+    private let onSetShuffleInterval: (TimeInterval) -> Void
     private let onOpenVideo: () -> Void
     private let onImportVideos: () -> Void
     private let onOpenWallpaperFolder: () -> Void
@@ -118,6 +135,7 @@ final class StatusBarController {
     private let onToggleAutoLockScreenPoster: () -> Void
     private let onToggleScreenSaverMode: () -> Void
     private let onStartScreenSaverNow: () -> Void
+    private let onSetScreenSaverDelay: (TimeInterval) -> Void
     private let onSetTitleLanguage: (WallpaperTitleLanguage) -> Void
     private let onUpdateSelectedShuffleChoices: (Set<String>) -> Void
     private let onUpdateFavoriteChoices: (Set<String>) -> Void
@@ -125,12 +143,18 @@ final class StatusBarController {
     private let onResync: () -> Void
     private let wallpapersMenu = NSMenu(title: "Wallpapers")
     private let displaysMenu = NSMenu(title: "Displays")
-    private let shuffleMenu = NSMenu(title: "Shuffle")
     private let favoritesMenu = NSMenu(title: "Favorites")
     private let displayNamesMenu = NSMenu(title: "Display Names")
     private let gamesMenu = NSMenu(title: "Games")
     private let languageMenu = NSMenu(title: "Language")
     private var wallpapersMenuItem: NSMenuItem?
+    private var modeIndicatorItem: NSMenuItem?
+    private var pickerMenuObserver: MenuOpenObserver?
+    private var shuffleRotationActive = false
+    private var scopeIsAll = true
+    private var currentShuffleIntervalSeconds: TimeInterval
+    private var shuffleIntervalItems: [TimeInterval: NSMenuItem] = [:]
+    private var shuffleIntervalCustomItem: NSMenuItem?
     private var displaysMenuItem: NSMenuItem?
     private var choicesByID: [String: WallpaperChoice] = [:]
     private var localWallpapers: [WallpaperItem] = []
@@ -151,6 +175,10 @@ final class StatusBarController {
     private var autoLockScreenPosterItem: NSMenuItem?
     private var screenSaverModeEnabled: Bool
     private var screenSaverModeItem: NSMenuItem?
+    private var screenSaverDelayItems: [TimeInterval: NSMenuItem] = [:]
+    private var screenSaverDelayCustomItem: NSMenuItem?
+    private var screenSaverDelayParentItem: NSMenuItem?
+    private var currentScreenSaverIdleSeconds: TimeInterval
     private var titleLanguageItems: [WallpaperTitleLanguage: NSMenuItem] = [:]
     private var currentTitleLanguage: WallpaperTitleLanguage
     private var scalingItems: [WallpaperScalingMode: NSMenuItem] = [:]
@@ -179,10 +207,15 @@ final class StatusBarController {
         preventDisplaySleepOnPowerEnabled: Bool,
         autoLockScreenPosterEnabled: Bool,
         screenSaverModeEnabled: Bool,
+        screenSaverIdleSeconds: TimeInterval,
+        shuffleIntervalSeconds: TimeInterval,
         onSelectWallpaper: @escaping (WallpaperItem, NSNumber?) -> Void,
         onSelectRemoteWallpaper: @escaping (RemoteWallpaperItem, NSNumber?) -> Void,
         onClearDisplayWallpaper: @escaping (NSNumber) -> Void,
-        onShuffleWallpapers: @escaping ([WallpaperChoice], NSNumber?) -> Void,
+        onShuffleWallpapers: @escaping ([WallpaperChoice], NSNumber?, String) -> Void,
+        onToggleWallpaperMode: @escaping () -> Void,
+        onRequestScope: @escaping (Bool) -> Void,
+        onSetShuffleInterval: @escaping (TimeInterval) -> Void,
         onOpenVideo: @escaping () -> Void,
         onImportVideos: @escaping () -> Void,
         onOpenWallpaperFolder: @escaping () -> Void,
@@ -198,6 +231,7 @@ final class StatusBarController {
         onToggleAutoLockScreenPoster: @escaping () -> Void,
         onToggleScreenSaverMode: @escaping () -> Void,
         onStartScreenSaverNow: @escaping () -> Void,
+        onSetScreenSaverDelay: @escaping (TimeInterval) -> Void,
         onSetTitleLanguage: @escaping (WallpaperTitleLanguage) -> Void,
         onUpdateSelectedShuffleChoices: @escaping (Set<String>) -> Void,
         onUpdateFavoriteChoices: @escaping (Set<String>) -> Void,
@@ -219,10 +253,15 @@ final class StatusBarController {
         self.preventDisplaySleepOnPowerEnabled = preventDisplaySleepOnPowerEnabled
         self.autoLockScreenPosterEnabled = autoLockScreenPosterEnabled
         self.screenSaverModeEnabled = screenSaverModeEnabled
+        self.currentScreenSaverIdleSeconds = screenSaverIdleSeconds
+        self.currentShuffleIntervalSeconds = shuffleIntervalSeconds
         self.onSelectWallpaper = onSelectWallpaper
         self.onSelectRemoteWallpaper = onSelectRemoteWallpaper
         self.onClearDisplayWallpaper = onClearDisplayWallpaper
         self.onShuffleWallpapers = onShuffleWallpapers
+        self.onToggleWallpaperMode = onToggleWallpaperMode
+        self.onRequestScope = onRequestScope
+        self.onSetShuffleInterval = onSetShuffleInterval
         self.onOpenVideo = onOpenVideo
         self.onImportVideos = onImportVideos
         self.onOpenWallpaperFolder = onOpenWallpaperFolder
@@ -238,6 +277,7 @@ final class StatusBarController {
         self.onToggleAutoLockScreenPoster = onToggleAutoLockScreenPoster
         self.onToggleScreenSaverMode = onToggleScreenSaverMode
         self.onStartScreenSaverNow = onStartScreenSaverNow
+        self.onSetScreenSaverDelay = onSetScreenSaverDelay
         self.onSetTitleLanguage = onSetTitleLanguage
         self.onUpdateSelectedShuffleChoices = onUpdateSelectedShuffleChoices
         self.onUpdateFavoriteChoices = onUpdateFavoriteChoices
@@ -261,6 +301,7 @@ final class StatusBarController {
         self.globalVideoURL = globalVideoURL
         self.displayVideoURLs = displayVideoURLs
         rebuildWallpapersMenu()
+        updateModeIndicatorTitle()
     }
 
     func setRemoteDownloadState(title: String) {
@@ -334,7 +375,6 @@ final class StatusBarController {
         scalingItems.removeAll()
         wallpapersMenu.title = text(.allDisplaysWallpaper)
         displaysMenu.title = text(.perDisplayWallpapers)
-        shuffleMenu.title = text(.shuffle)
         favoritesMenu.title = text(.favorites)
         displayNamesMenu.title = text(.displayNames)
         gamesMenu.title = text(.games)
@@ -357,9 +397,25 @@ final class StatusBarController {
         displaysItem.submenu = displaysMenu
         displaysMenuItem = displaysItem
         menu.addItem(displaysItem)
-        let shuffleItem = NSMenuItem(title: text(.shuffle), action: nil, keyEquivalent: "")
-        shuffleItem.submenu = shuffleMenu
-        menu.addItem(shuffleItem)
+        // Opening a picker switches to its scope, so the pickers double as the
+        // scope switch (with the wallpaper change as immediate feedback).
+        let observer = MenuOpenObserver { [weak self] menu in
+            guard let self else { return }
+            if menu === self.wallpapersMenu {
+                self.onRequestScope(true)
+            } else if menu === self.displaysMenu {
+                self.onRequestScope(false)
+            }
+        }
+        wallpapersMenu.delegate = observer
+        displaysMenu.delegate = observer
+        pickerMenuObserver = observer
+        // Single read-out line: shows both axes; clicking toggles playback.
+        let modeItem = NSMenuItem(title: "", action: #selector(toggleWallpaperMode), keyEquivalent: "")
+        modeItem.target = self
+        menu.addItem(modeItem)
+        modeIndicatorItem = modeItem
+        updateModeIndicatorTitle()
         let favoritesItem = NSMenuItem(title: text(.favorites), action: nil, keyEquivalent: "")
         favoritesItem.submenu = favoritesMenu
         menu.addItem(favoritesItem)
@@ -379,6 +435,7 @@ final class StatusBarController {
         menu.addItem(NSMenuItem(title: text(.openWallpaperFolder), action: #selector(openWallpaperFolder), keyEquivalent: "f"))
         menu.addItem(autoLockScreenPosterMenuItem())
         menu.addItem(screenSaverModeMenuItem())
+        menu.addItem(screenSaverDelayMenuItem())
         menu.addItem(startScreenSaverNowMenuItem())
         menu.addItem(scalingMenuItem())
         menu.addItem(alignmentMenuItem())
@@ -397,7 +454,6 @@ final class StatusBarController {
         self.remoteWallpapers = remoteWallpapers
         rebuildWallpapersMenu()
         rebuildDisplaysMenu()
-        rebuildShuffleMenu()
         rebuildFavoritesMenu()
         rebuildDisplayNamesMenu()
         rebuildGamesMenu()
@@ -490,6 +546,11 @@ final class StatusBarController {
             wallpapersMenu.addItem(.separator())
         }
 
+        // Global shuffle actions live in this "all displays" submenu, so the
+        // top-level menu no longer needs a separate Shuffle entry.
+        addShuffleItems(to: wallpapersMenu, screenNumber: nil)
+        wallpapersMenu.addItem(.separator())
+
         if remoteWallpapers.isEmpty {
             addDisabledItem(title: text(.loadingCatalog), to: wallpapersMenu)
             if !localWallpapers.isEmpty {
@@ -505,12 +566,35 @@ final class StatusBarController {
             return item
         }
 
+        wallpapersMenu.addItem(.separator())
+        wallpapersMenu.addItem(shufflePoolMenuItem())
+        wallpapersMenu.addItem(shuffleIntervalMenuItem())
+
         rebuildDisplaysMenu()
-        rebuildShuffleMenu()
         rebuildFavoritesMenu()
         rebuildDisplayNamesMenu()
         rebuildGamesMenu()
         updateWallpaperSummaryTitles()
+    }
+
+    private func shufflePoolMenuItem() -> NSMenuItem {
+        let poolMenuItem = NSMenuItem(title: text(.selectedPool), action: nil, keyEquivalent: "")
+        let poolMenu = NSMenu(title: text(.selectedPool))
+
+        if visibleChoices.isEmpty {
+            addDisabledItem(title: text(.noWallpapersAvailable), to: poolMenu)
+        } else {
+            addWallpaperSections(to: poolMenu) { choice in
+                let item = NSMenuItem(title: self.displayTitle(for: choice), action: #selector(self.toggleShuffleChoice(_:)), keyEquivalent: "")
+                item.representedObject = choice.id
+                item.target = self
+                item.state = self.selectedShuffleChoiceIDs.contains(choice.id) ? .on : .off
+                return item
+            }
+        }
+
+        poolMenuItem.submenu = poolMenu
+        return poolMenuItem
     }
 
     private func rebuildChoiceIndex() {
@@ -580,28 +664,94 @@ final class StatusBarController {
         return menu
     }
 
-    private func rebuildShuffleMenu() {
-        shuffleMenu.removeAllItems()
-        addShuffleItems(to: shuffleMenu, screenNumber: nil)
 
-        shuffleMenu.addItem(.separator())
-        let poolMenuItem = NSMenuItem(title: text(.selectedPool), action: nil, keyEquivalent: "")
-        let poolMenu = NSMenu(title: text(.selectedPool))
+    private static let shuffleIntervalPresets: [TimeInterval] = [180, 600, 900, 1800]
 
-        if visibleChoices.isEmpty {
-            addDisabledItem(title: text(.noWallpapersAvailable), to: poolMenu)
-        } else {
-            addWallpaperSections(to: poolMenu) { choice in
-                let item = NSMenuItem(title: self.displayTitle(for: choice), action: #selector(self.toggleShuffleChoice(_:)), keyEquivalent: "")
-                item.representedObject = choice.id
-                item.target = self
-                item.state = self.selectedShuffleChoiceIDs.contains(choice.id) ? .on : .off
-                return item
-            }
+    private func shuffleIntervalMenuItem() -> NSMenuItem {
+        let isJapanese = currentTitleLanguage == .japanese
+        let parent = NSMenuItem(title: isJapanese ? "シャッフル間隔" : "Shuffle Interval", action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: parent.title)
+        shuffleIntervalItems.removeAll()
+
+        for seconds in Self.shuffleIntervalPresets {
+            let minutes = Int(seconds / 60)
+            let title = isJapanese ? "\(minutes)分" : (minutes == 1 ? "1 minute" : "\(minutes) minutes")
+            let item = NSMenuItem(title: title, action: #selector(setShuffleInterval(_:)), keyEquivalent: "")
+            item.representedObject = seconds
+            item.target = self
+            submenu.addItem(item)
+            shuffleIntervalItems[seconds] = item
         }
 
-        poolMenuItem.submenu = poolMenu
-        shuffleMenu.addItem(poolMenuItem)
+        let customItem = NSMenuItem(
+            title: isJapanese ? "ユーザ入力..." : "Custom...",
+            action: #selector(promptShuffleInterval),
+            keyEquivalent: ""
+        )
+        customItem.target = self
+        submenu.addItem(customItem)
+        shuffleIntervalCustomItem = customItem
+
+        parent.submenu = submenu
+        updateShuffleIntervalState()
+        return parent
+    }
+
+    private func updateShuffleIntervalState() {
+        var matchedPreset = false
+        for (value, item) in shuffleIntervalItems {
+            let matches = value == currentShuffleIntervalSeconds
+            item.state = matches ? .on : .off
+            matchedPreset = matchedPreset || matches
+        }
+
+        if let shuffleIntervalCustomItem {
+            shuffleIntervalCustomItem.state = matchedPreset ? .off : .on
+            let base = currentTitleLanguage == .japanese ? "ユーザ入力..." : "Custom..."
+            if !matchedPreset {
+                let minutes = Int((currentShuffleIntervalSeconds / 60).rounded())
+                shuffleIntervalCustomItem.title = currentTitleLanguage == .japanese
+                    ? "\(base) (\(minutes)分)"
+                    : "\(base) (\(minutes) min)"
+            } else {
+                shuffleIntervalCustomItem.title = base
+            }
+        }
+    }
+
+    @objc private func setShuffleInterval(_ sender: NSMenuItem) {
+        guard let seconds = sender.representedObject as? TimeInterval else {
+            return
+        }
+        currentShuffleIntervalSeconds = seconds
+        updateShuffleIntervalState()
+        onSetShuffleInterval(seconds)
+    }
+
+    @objc private func promptShuffleInterval() {
+        let isJapanese = currentTitleLanguage == .japanese
+        let alert = NSAlert()
+        alert.messageText = isJapanese ? "シャッフル間隔（分）" : "Shuffle interval (minutes)"
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
+        field.stringValue = String(Int((currentShuffleIntervalSeconds / 60).rounded()))
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard
+            alert.runModal() == .alertFirstButtonReturn,
+            let minutes = Double(field.stringValue.trimmingCharacters(in: .whitespaces)),
+            minutes > 0
+        else {
+            return
+        }
+
+        currentShuffleIntervalSeconds = minutes * 60
+        updateShuffleIntervalState()
+        onSetShuffleInterval(minutes * 60)
     }
 
     private func rebuildGamesMenu() {
@@ -875,6 +1025,8 @@ final class StatusBarController {
         case (.japanese, .autoLockScreenPoster): return "ロック画面にも壁紙を適用"
         case (.english, .screenSaverMode): return "Screen Saver Mode When Idle"
         case (.japanese, .screenSaverMode): return "アイドル時にスクリーンセーバーモード"
+        case (.english, .screenSaverDelay): return "Screen Saver Starts After"
+        case (.japanese, .screenSaverDelay): return "スクリーンセーバーまでの時間"
         case (.english, .startScreenSaverNow): return "Screen Saver Mode Now"
         case (.japanese, .startScreenSaverNow): return "今すぐスクリーンセーバーモード"
         case (.english, .resyncDisplays): return "Resync Displays"
@@ -1039,6 +1191,100 @@ final class StatusBarController {
         autoLockScreenPosterItem?.state = enabled ? .on : .off
     }
 
+    private static let screenSaverDelayPresets: [TimeInterval] = [60, 180, 300, 600]
+
+    private func screenSaverDelayMenuItem() -> NSMenuItem {
+        let parent = NSMenuItem(title: text(.screenSaverDelay), action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: text(.screenSaverDelay))
+        screenSaverDelayItems.removeAll()
+
+        for seconds in Self.screenSaverDelayPresets {
+            let minutes = Int(seconds / 60)
+            let title = currentTitleLanguage == .japanese ? "\(minutes)分" : (minutes == 1 ? "1 minute" : "\(minutes) minutes")
+            let item = NSMenuItem(title: title, action: #selector(setScreenSaverDelay(_:)), keyEquivalent: "")
+            item.representedObject = seconds
+            item.target = self
+            submenu.addItem(item)
+            screenSaverDelayItems[seconds] = item
+        }
+
+        let customItem = NSMenuItem(
+            title: currentTitleLanguage == .japanese ? "ユーザ入力..." : "Custom...",
+            action: #selector(promptScreenSaverDelay),
+            keyEquivalent: ""
+        )
+        customItem.target = self
+        submenu.addItem(customItem)
+        screenSaverDelayCustomItem = customItem
+
+        parent.submenu = submenu
+        screenSaverDelayParentItem = parent
+        parent.isHidden = !screenSaverModeEnabled
+        updateScreenSaverDelayState()
+        return parent
+    }
+
+    private func updateScreenSaverDelayState() {
+        var matchedPreset = false
+        for (value, item) in screenSaverDelayItems {
+            let matches = value == currentScreenSaverIdleSeconds
+            item.state = matches ? .on : .off
+            matchedPreset = matchedPreset || matches
+        }
+
+        if let screenSaverDelayCustomItem {
+            screenSaverDelayCustomItem.state = matchedPreset ? .off : .on
+            let base = currentTitleLanguage == .japanese ? "ユーザ入力..." : "Custom..."
+            if !matchedPreset, currentScreenSaverIdleSeconds.isFinite {
+                let minutes = Int((currentScreenSaverIdleSeconds / 60).rounded())
+                screenSaverDelayCustomItem.title = currentTitleLanguage == .japanese
+                    ? "\(base) (\(minutes)分)"
+                    : "\(base) (\(minutes) min)"
+            } else {
+                screenSaverDelayCustomItem.title = base
+            }
+        }
+    }
+
+    @objc private func setScreenSaverDelay(_ sender: NSMenuItem) {
+        guard let seconds = sender.representedObject as? TimeInterval else {
+            return
+        }
+
+        currentScreenSaverIdleSeconds = seconds
+        updateScreenSaverDelayState()
+        onSetScreenSaverDelay(seconds)
+    }
+
+    /// Free-form minutes input for the screensaver delay.
+    @objc private func promptScreenSaverDelay() {
+        let isJapanese = currentTitleLanguage == .japanese
+        let alert = NSAlert()
+        alert.messageText = isJapanese ? "スクリーンセーバーまでの時間（分）" : "Minutes until screen saver starts"
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
+        if currentScreenSaverIdleSeconds.isFinite {
+            field.stringValue = String(Int((currentScreenSaverIdleSeconds / 60).rounded()))
+        }
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+
+        NSApp.activate(ignoringOtherApps: true)
+        guard
+            alert.runModal() == .alertFirstButtonReturn,
+            let minutes = Double(field.stringValue.trimmingCharacters(in: .whitespaces)),
+            minutes > 0
+        else {
+            return
+        }
+
+        currentScreenSaverIdleSeconds = minutes * 60
+        updateScreenSaverDelayState()
+        onSetScreenSaverDelay(minutes * 60)
+    }
+
     private func screenSaverModeMenuItem() -> NSMenuItem {
         let item = NSMenuItem(title: text(.screenSaverMode), action: #selector(toggleScreenSaverMode), keyEquivalent: "")
         item.target = self
@@ -1057,6 +1303,8 @@ final class StatusBarController {
     func setScreenSaverModeEnabled(_ enabled: Bool) {
         screenSaverModeEnabled = enabled
         screenSaverModeItem?.state = enabled ? .on : .off
+        // The delay setting is meaningless while auto-start is off.
+        screenSaverDelayParentItem?.isHidden = !enabled
     }
 
     @objc private func toggleScreenSaverMode(_ sender: NSMenuItem) {
@@ -1131,23 +1379,109 @@ final class StatusBarController {
             return
         }
 
-        let choices: [WallpaperChoice]
-        switch selection.source {
-        case .all:
-            choices = visibleChoices
-        case .selected:
-            choices = selectedShuffleChoiceIDs.compactMap { choicesByID[$0] }.filter(isVisible)
-        case .favorites:
-            choices = favoriteChoiceIDs.compactMap { choicesByID[$0] }.filter(isVisible)
-        case .game(let game):
-            choices = visibleRemoteWallpapers(for: game).map(WallpaperChoice.remote)
-        }
-
+        let choices = shuffleChoices(for: selection.source)
         guard !choices.isEmpty else {
             return
         }
 
-        onShuffleWallpapers(choices, selection.screenNumber)
+        onShuffleWallpapers(choices, selection.screenNumber, Self.sourceKey(for: selection.source))
+    }
+
+    private func shuffleChoices(for source: ShuffleSource) -> [WallpaperChoice] {
+        switch source {
+        case .all:
+            return visibleChoices
+        case .selected:
+            return selectedShuffleChoiceIDs.compactMap { choicesByID[$0] }.filter(isVisible)
+        case .favorites:
+            return favoriteChoiceIDs.compactMap { choicesByID[$0] }.filter(isVisible)
+        case .game(let game):
+            return visibleRemoteWallpapers(for: game).map(WallpaperChoice.remote)
+        }
+    }
+
+    private static func sourceKey(for source: ShuffleSource) -> String {
+        switch source {
+        case .all:
+            return "all"
+        case .selected:
+            return "selected"
+        case .favorites:
+            return "favorites"
+        case .game(let game):
+            return "game:\(game.rawValue)"
+        }
+    }
+
+    /// Resolves a persisted shuffle-source key back into the current choice
+    /// pool, so a remembered shuffle mode can be restored later.
+    func shuffleChoices(forSourceKey key: String) -> [WallpaperChoice] {
+        if key.hasPrefix("game:"), let game = WallpaperGame(rawValue: String(key.dropFirst(5))) {
+            return shuffleChoices(for: .game(game))
+        }
+        switch key {
+        case "selected":
+            return shuffleChoices(for: .selected)
+        case "favorites":
+            return shuffleChoices(for: .favorites)
+        default:
+            return shuffleChoices(for: .all)
+        }
+    }
+
+    func setShuffleRotationActive(_ active: Bool) {
+        shuffleRotationActive = active
+        updateModeIndicatorTitle()
+    }
+
+    /// Emphasizes the active token of an "A / B" pair (accent + bold),
+    /// dimming the other.
+    private func appendPair(to title: NSMutableAttributedString, optionA: String, optionB: String, isAActive: Bool) {
+        let menuFont = NSFont.menuFont(ofSize: 0)
+        let inactive: [NSAttributedString.Key: Any] = [.font: menuFont, .foregroundColor: NSColor.secondaryLabelColor]
+        let active: [NSAttributedString.Key: Any] = [
+            .font: NSFont.menuBarFont(ofSize: menuFont.pointSize),
+            .foregroundColor: NSColor.controlAccentColor
+        ]
+        title.append(NSAttributedString(string: optionA, attributes: isAActive ? active : inactive))
+        title.append(NSAttributedString(string: "・", attributes: inactive))
+        title.append(NSAttributedString(string: optionB, attributes: isAActive ? inactive : active))
+    }
+
+    /// Single line: "全体・個別 / 固定・シャッフル" with the two active tokens
+    /// emphasized. Clicking toggles playback (fixed ⇄ shuffle).
+    private func updateModeIndicatorTitle() {
+        guard let modeIndicatorItem else {
+            return
+        }
+        let isJapanese = currentTitleLanguage == .japanese
+        let menuFont = NSFont.menuFont(ofSize: 0)
+        let sep: [NSAttributedString.Key: Any] = [.font: menuFont, .foregroundColor: NSColor.secondaryLabelColor]
+
+        let title = NSMutableAttributedString(string: isJapanese ? "モード: " : "Mode: ", attributes: [.font: menuFont])
+        appendPair(
+            to: title,
+            optionA: isJapanese ? "全体" : "All",
+            optionB: isJapanese ? "個別" : "Per",
+            isAActive: scopeIsAll
+        )
+        title.append(NSAttributedString(string: "  /  ", attributes: sep))
+        appendPair(
+            to: title,
+            optionA: isJapanese ? "固定" : "Fixed",
+            optionB: isJapanese ? "シャッフル" : "Shuffle",
+            isAActive: !shuffleRotationActive
+        )
+        modeIndicatorItem.attributedTitle = title
+    }
+
+    func setScopeIsAll(_ isAll: Bool) {
+        scopeIsAll = isAll
+        updateModeIndicatorTitle()
+    }
+
+    @objc private func toggleWallpaperMode() {
+        onToggleWallpaperMode()
     }
 
     @objc private func toggleShuffleChoice(_ sender: NSMenuItem) {
@@ -1162,7 +1496,7 @@ final class StatusBarController {
         }
 
         onUpdateSelectedShuffleChoices(selectedShuffleChoiceIDs)
-        rebuildShuffleMenu()
+        rebuildWallpapersMenu()
         rebuildDisplaysMenu()
         rebuildDisplayNamesMenu()
     }
@@ -1183,7 +1517,7 @@ final class StatusBarController {
 
         onUpdateFavoriteChoices(favoriteChoiceIDs)
         rebuildFavoritesMenu()
-        rebuildShuffleMenu()
+        rebuildWallpapersMenu()
         rebuildDisplaysMenu()
         rebuildDisplayNamesMenu()
     }

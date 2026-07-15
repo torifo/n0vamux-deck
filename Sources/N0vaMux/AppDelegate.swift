@@ -2,8 +2,6 @@ import AppKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private static let shuffleRotationInterval: TimeInterval = 10 * 60
-
     private var windowManager: WallpaperWindowManager?
     private var screenMonitor: ScreenTopologyMonitor?
     private var statusBarController: StatusBarController?
@@ -14,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var globalShortcutController: GlobalShortcutController?
     private var positionPanelController: WallpaperPositionPanelController?
     private var shuffleRotationTimer: Timer?
+    private var shuffleAssignments: [String: String] = [:]
+    private var lastProfileKey: String?
+    private var didRestoreLaunchShuffleMode = false
     private let settings = AppSettings()
     private let lockScreenPosterExporter = LockScreenPosterExporter()
 
@@ -50,28 +51,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             preventDisplaySleepOnPowerEnabled: settings.preventDisplaySleepOnPower,
             autoLockScreenPosterEnabled: settings.autoLockScreenPoster,
             screenSaverModeEnabled: settings.screenSaverMode,
+            screenSaverIdleSeconds: settings.screenSaverIdleSeconds,
+            shuffleIntervalSeconds: settings.shuffleIntervalSeconds,
             onSelectWallpaper: { [weak self, weak manager] item, screenNumber in
-                self?.stopShuffleRotation()
+                self?.userPickedFixedWallpaper(for: screenNumber)
                 manager?.setVideoURL(item.url, for: screenNumber)
                 self?.saveVideoURL(item.url, for: screenNumber)
             },
             onSelectRemoteWallpaper: { [weak self] item, screenNumber in
-                self?.stopShuffleRotation()
+                self?.userPickedFixedWallpaper(for: screenNumber)
                 self?.selectRemoteWallpaper(item, for: screenNumber)
             },
             onClearDisplayWallpaper: { [weak self, weak manager] screenNumber in
                 manager?.clearConfiguration(for: screenNumber)
                 self?.clearDisplaySetting(for: screenNumber)
             },
-            onShuffleWallpapers: { [weak self] choices, screenNumber in
-                self?.shuffleWallpapers(choices, for: screenNumber)
+            onShuffleWallpapers: { [weak self] choices, screenNumber, sourceKey in
+                self?.shuffleWallpapers(choices, for: screenNumber, sourceKey: sourceKey)
+            },
+            onToggleWallpaperMode: { [weak self] in
+                self?.toggleWallpaperMode()
+            },
+            onRequestScope: { [weak self] isAll in
+                self?.requestScope(isAll)
+            },
+            onSetShuffleInterval: { [weak self] seconds in
+                self?.setShuffleInterval(seconds)
             },
             onOpenVideo: { [weak self, weak manager] in
                 Self.openVideo { url in
-                    self?.stopShuffleRotation()
+                    self?.userPickedFixedWallpaper(for: nil)
                     manager?.setVideoURL(url)
                     self?.settings.globalVideoURL = url
-                    self?.settings.clearAllDisplayVideoURLs()
+                    self?.settings.wallpaperScopeIsAll = true
+                    self?.statusBarController?.setScopeIsAll(true)
                     self?.refreshCurrentWallpaperHighlights()
                 }
             },
@@ -83,10 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let items = (try? wallpaperLibrary.importVideos(from: urls)) ?? wallpaperLibrary.items()
                     statusBarController?.setWallpapers(items)
                     if let firstItem = items.first {
-                        self?.stopShuffleRotation()
+                        self?.userPickedFixedWallpaper(for: nil)
                         manager?.setVideoURL(firstItem.url)
                         self?.settings.globalVideoURL = firstItem.url
-                        self?.settings.clearAllDisplayVideoURLs()
+                        self?.settings.wallpaperScopeIsAll = true
+                        self?.statusBarController?.setScopeIsAll(true)
                         self?.refreshCurrentWallpaperHighlights()
                     }
                 }
@@ -106,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onSetCropOffset: { [weak self, weak manager] offset in
                 self?.settings.wallpaperCropOffset = offset
+                self?.settings.displayCropOffsets = [:]
                 manager?.setCropOffset(offset)
             },
             onOpenPositionAdjuster: { [weak self] in
@@ -131,6 +146,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onStartScreenSaverNow: { [weak self] in
                 self?.startScreenSaverNow()
+            },
+            onSetScreenSaverDelay: { [weak self] seconds in
+                self?.settings.screenSaverIdleSeconds = seconds
+                self?.screenSaverModeController?.idleThreshold = seconds
             },
             onSetTitleLanguage: { [weak self] language in
                 self?.setTitleLanguage(language)
@@ -160,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 manager?.currentScreenConfigurations() ?? []
             }
         )
+        screenSaverModeController.idleThreshold = settings.screenSaverIdleSeconds
         let globalShortcutController = GlobalShortcutController { [weak self] in
             self?.startScreenSaverNow()
         }
@@ -173,6 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.applyDisplaySettings(to: manager)
             self?.refreshCurrentWallpaperHighlights()
             statusBarController?.refreshDisplays()
+            self?.applyProfileModeIfChanged()
         }
 
         windowManager = manager
@@ -184,9 +205,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.screenSaverModeController = screenSaverModeController
         self.globalShortcutController = globalShortcutController
 
+        statusBarController.setScopeIsAll(settings.wallpaperScopeIsAll)
         applyDisplaySettings(to: manager)
         manager.syncWithCurrentScreens()
         monitor.start()
+        lastProfileKey = currentProfileKey()
         sleepPreventionController.startMonitoring()
         screenSaverModeController.startMonitoring()
         globalShortcutController.start()
@@ -200,6 +223,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 let items = try await self?.remoteWallpaperSource?.catalog() ?? []
                 statusBarController?.setRemoteWallpapers(items)
+                // Restore a remembered shuffle mode once the full catalog is
+                // available (local-only shuffles right at launch would be thin).
+                if let self, !self.didRestoreLaunchShuffleMode {
+                    self.didRestoreLaunchShuffleMode = true
+                    self.restoreProfileMode()
+                }
             } catch {
                 statusBarController?.setRemoteCatalogError()
             }
@@ -301,9 +330,180 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func shuffleWallpapers(_ choices: [WallpaperChoice], for screenNumber: NSNumber?) {
-        scheduleShuffleRotation(choices, for: screenNumber)
+    // MARK: - Shuffle assignments
+    //
+    // Shuffle state is a set of assignments: either one "global" entry, or
+    // per-display entries keyed by the stable display key. All assignments
+    // rotate on one shared timer, so "shuffle only this display" and
+    // "shuffle everything" coexist in a single model.
+
+    private static let globalShuffleKey = "global"
+
+    private func shuffleWallpapers(_ choices: [WallpaperChoice], for screenNumber: NSNumber?, sourceKey: String) {
+        if screenNumber == nil {
+            shuffleAssignments = [Self.globalShuffleKey: sourceKey]
+        } else if let displayKey = DisplayIdentity.key(forScreenNumber: screenNumber!) {
+            demoteGlobalAssignmentToPerDisplay(excluding: nil)
+            shuffleAssignments[displayKey] = sourceKey
+        } else {
+            return
+        }
+
         applyShuffledWallpaper(choices, for: screenNumber)
+        rescheduleShuffleTimer()
+        persistShuffleState()
+        statusBarController?.setShuffleRotationActive(true)
+    }
+
+    /// A global shuffle covers every display; when one display leaves the
+    /// pool (its own shuffle source, or a fixed pick), the global entry is
+    /// split into per-display entries so the others keep rotating.
+    private func demoteGlobalAssignmentToPerDisplay(excluding excludedDisplayKey: String?) {
+        guard let globalSource = shuffleAssignments.removeValue(forKey: Self.globalShuffleKey) else {
+            return
+        }
+        for screen in NSScreen.screens {
+            guard
+                let displayKey = DisplayIdentity.key(for: screen),
+                displayKey != excludedDisplayKey
+            else {
+                continue
+            }
+            shuffleAssignments[displayKey] = globalSource
+        }
+    }
+
+    /// Switches between "all displays" and "per display" scope from the menu.
+    /// To per-display: seed each display's current wallpaper as its own
+    /// Both the global wallpaper and per-display overrides stay in storage at
+    /// all times; switching scope just re-applies the requested one, so each
+    /// side's previous setup is restored non-destructively.
+    private func requestScope(_ isAll: Bool) {
+        guard settings.wallpaperScopeIsAll != isAll else {
+            return
+        }
+        settings.wallpaperScopeIsAll = isAll
+        statusBarController?.setScopeIsAll(isAll)
+        applyCurrentScope()
+    }
+
+    private func applyCurrentScope() {
+        guard let manager = windowManager else {
+            return
+        }
+
+        if settings.wallpaperScopeIsAll {
+            if let url = existingURL(settings.globalVideoURL) {
+                manager.setVideoURL(url)
+            }
+        } else {
+            // Per display: apply saved overrides; screens without one keep the
+            // global wallpaper as a fallback.
+            if let url = existingURL(settings.globalVideoURL) {
+                manager.setVideoURL(url)
+            }
+            applyDisplaySettings(to: manager)
+        }
+        refreshCurrentWallpaperHighlights()
+    }
+
+    /// Switches between fixed and shuffle mode from the menu's mode line.
+    /// Entering shuffle restores the profile's last shuffle setup (or all).
+    private func toggleWallpaperMode() {
+        if !shuffleAssignments.isEmpty {
+            userPickedFixedWallpaper(for: nil)
+            return
+        }
+
+        let spec = settings.lastShuffleSpec(forProfile: currentProfileKey()) ?? "shuffle:all"
+        applyShuffleSpec(spec)
+    }
+
+    /// A deliberate fixed selection. Global picks stop everything; a pick on
+    /// one display removes only that display from the rotation.
+    private func userPickedFixedWallpaper(for screenNumber: NSNumber?) {
+        if let screenNumber, let displayKey = DisplayIdentity.key(forScreenNumber: screenNumber) {
+            demoteGlobalAssignmentToPerDisplay(excluding: displayKey)
+            shuffleAssignments.removeValue(forKey: displayKey)
+        } else {
+            shuffleAssignments.removeAll()
+        }
+        rescheduleShuffleTimer()
+        persistShuffleState()
+    }
+
+    /// "solo" = built-in display only, "multi" = external displays attached.
+    private func currentProfileKey() -> String {
+        NSScreen.screens.count > 1 ? "multi" : "solo"
+    }
+
+    /// Encodes assignments to the profile store: "fixed", "shuffle:<src>", or
+    /// "perdisplay:<displayKey>=<src>|...".
+    private func persistShuffleState() {
+        let profile = currentProfileKey()
+        let spec: String
+        if shuffleAssignments.isEmpty {
+            spec = "fixed"
+        } else if let globalSource = shuffleAssignments[Self.globalShuffleKey], shuffleAssignments.count == 1 {
+            spec = "shuffle:\(globalSource)"
+        } else {
+            let pairs = shuffleAssignments
+                .filter { $0.key != Self.globalShuffleKey }
+                .map { "\($0.key)=\($0.value)" }
+                .sorted()
+            spec = "perdisplay:" + pairs.joined(separator: "|")
+        }
+
+        settings.setWallpaperMode(spec, forProfile: profile)
+        if spec != "fixed" {
+            settings.setLastShuffleSpec(spec, forProfile: profile)
+        }
+        statusBarController?.setShuffleRotationActive(!shuffleAssignments.isEmpty)
+    }
+
+    /// Decodes a spec, replaces the assignments, applies an immediate shuffle
+    /// for each entry, and restarts the timer.
+    private func applyShuffleSpec(_ spec: String) {
+        shuffleAssignments.removeAll()
+
+        if spec.hasPrefix("shuffle:") {
+            shuffleAssignments[Self.globalShuffleKey] = String(spec.dropFirst("shuffle:".count))
+        } else if spec.hasPrefix("perdisplay:") {
+            for pair in spec.dropFirst("perdisplay:".count).split(separator: "|") {
+                let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else {
+                    continue
+                }
+                shuffleAssignments[parts[0]] = parts[1]
+            }
+        }
+
+        shuffleTick()
+        rescheduleShuffleTimer()
+        persistShuffleState()
+    }
+
+    /// Softly restores the wallpaper mode remembered for the new display
+    /// profile whenever displays are attached/detached. Fixed wallpapers are
+    /// already restored by applyDisplaySettings; this only manages shuffle.
+    private func applyProfileModeIfChanged() {
+        let profile = currentProfileKey()
+        guard profile != lastProfileKey else {
+            return
+        }
+        lastProfileKey = profile
+        restoreProfileMode()
+    }
+
+    private func restoreProfileMode() {
+        let mode = settings.wallpaperMode(forProfile: currentProfileKey())
+        guard let mode, mode != "fixed" else {
+            shuffleAssignments.removeAll()
+            rescheduleShuffleTimer()
+            statusBarController?.setShuffleRotationActive(false)
+            return
+        }
+        applyShuffleSpec(mode)
     }
 
     private func applyShuffledWallpaper(_ choices: [WallpaperChoice], for screenNumber: NSNumber?) {
@@ -319,20 +519,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         apply(choice, to: screenNumber)
     }
 
-    private func scheduleShuffleRotation(_ choices: [WallpaperChoice], for screenNumber: NSNumber?) {
+    private func rescheduleShuffleTimer() {
         shuffleRotationTimer?.invalidate()
-        let timer = Timer(timeInterval: Self.shuffleRotationInterval, repeats: true) { [weak self] _ in
+        shuffleRotationTimer = nil
+
+        guard !shuffleAssignments.isEmpty else {
+            statusBarController?.setShuffleRotationActive(false)
+            return
+        }
+
+        let timer = Timer(timeInterval: settings.shuffleIntervalSeconds, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.applyShuffledWallpaper(choices, for: screenNumber)
+                self?.shuffleTick()
             }
         }
         RunLoop.main.add(timer, forMode: .common)
         shuffleRotationTimer = timer
     }
 
-    private func stopShuffleRotation() {
-        shuffleRotationTimer?.invalidate()
-        shuffleRotationTimer = nil
+    /// One rotation step: apply every assignment against the current pools.
+    private func shuffleTick() {
+        for (target, sourceKey) in shuffleAssignments {
+            guard
+                let choices = statusBarController?.shuffleChoices(forSourceKey: sourceKey),
+                !choices.isEmpty
+            else {
+                continue
+            }
+
+            if target == Self.globalShuffleKey {
+                shuffleWallpapersPerDisplay(choices)
+            } else if let screenNumber = Self.screenNumber(forDisplayKey: target) {
+                applyShuffledWallpaper(choices, for: screenNumber)
+            }
+        }
+    }
+
+    private static func screenNumber(forDisplayKey displayKey: String) -> NSNumber? {
+        for screen in NSScreen.screens where DisplayIdentity.key(for: screen) == displayKey {
+            return DisplayIdentity.screenNumber(for: screen)
+        }
+        return nil
+    }
+
+    func setShuffleInterval(_ seconds: TimeInterval) {
+        settings.shuffleIntervalSeconds = seconds
+        rescheduleShuffleTimer()
     }
 
     private func shuffleWallpapersPerDisplay(_ choices: [WallpaperChoice]) {
@@ -373,16 +605,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyDisplaySettings(to manager: WallpaperWindowManager) {
+        let cropOffsets = settings.displayCropOffsets
+        let applyVideoOverrides = !settings.wallpaperScopeIsAll
         for screen in NSScreen.screens {
             guard
                 let screenNumber = DisplayIdentity.screenNumber(for: screen),
-                let displayKey = DisplayIdentity.key(for: screen),
-                let videoURL = existingURL(settings.videoURL(forDisplayKey: displayKey))
+                let displayKey = DisplayIdentity.key(for: screen)
             else {
                 continue
             }
 
-            manager.setVideoURL(videoURL, for: screenNumber)
+            if applyVideoOverrides, let videoURL = existingURL(settings.videoURL(forDisplayKey: displayKey)) {
+                manager.setVideoURL(videoURL, for: screenNumber)
+            }
+            if let offset = cropOffsets[displayKey] {
+                manager.setCropOffset(offset, for: screenNumber)
+            }
         }
     }
 
@@ -394,11 +632,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         guard let screenNumber else {
+            // A global pick switches scope to "all" but keeps per-display
+            // overrides in storage so the user can toggle back to them.
             settings.globalVideoURL = videoURL
-            settings.clearAllDisplayVideoURLs()
+            settings.wallpaperScopeIsAll = true
+            statusBarController?.setScopeIsAll(true)
             return
         }
 
+        // A per-display pick switches scope to "per display".
+        settings.wallpaperScopeIsAll = false
+        statusBarController?.setScopeIsAll(false)
         guard let displayKey = DisplayIdentity.key(forScreenNumber: screenNumber) else {
             return
         }
@@ -463,13 +707,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openPositionAdjuster() {
         if positionPanelController == nil {
-            positionPanelController = WallpaperPositionPanelController { [weak self] offset in
-                self?.settings.wallpaperCropOffset = offset
-                self?.windowManager?.setCropOffset(offset)
-                self?.statusBarController?.setCropOffset(offset)
+            positionPanelController = WallpaperPositionPanelController { [weak self] screenNumber, offset in
+                self?.applyCropOffset(offset, for: screenNumber)
             }
         }
-        positionPanelController?.show(currentOffset: settings.wallpaperCropOffset, language: settings.titleLanguage)
+
+        var targets: [WallpaperPositionPanelController.Target] = []
+        for (index, screen) in NSScreen.screens.enumerated() {
+            guard let screenNumber = DisplayIdentity.screenNumber(for: screen) else {
+                continue
+            }
+            let size = "\(Int(screen.frame.width))x\(Int(screen.frame.height))"
+            let displayKey = DisplayIdentity.key(for: screen)
+            let offset = displayKey.flatMap { settings.displayCropOffsets[$0] } ?? settings.wallpaperCropOffset
+            targets.append(.init(
+                title: "\(screen == NSScreen.main ? "Main " : "")Display \(index + 1) (\(size))",
+                screenNumber: screenNumber,
+                currentOffset: offset
+            ))
+        }
+
+        positionPanelController?.show(
+            globalOffset: settings.wallpaperCropOffset,
+            targets: targets,
+            language: settings.titleLanguage
+        )
+    }
+
+    private func applyCropOffset(_ offset: CGPoint, for screenNumber: NSNumber?) {
+        if let screenNumber {
+            if let displayKey = DisplayIdentity.key(forScreenNumber: screenNumber) {
+                var offsets = settings.displayCropOffsets
+                offsets[displayKey] = offset
+                settings.displayCropOffsets = offsets
+            }
+            windowManager?.setCropOffset(offset, for: screenNumber)
+        } else {
+            settings.wallpaperCropOffset = offset
+            settings.displayCropOffsets = [:]
+            windowManager?.setCropOffset(offset)
+            statusBarController?.setCropOffset(offset)
+        }
     }
 
     private func toggleScreenSaverMode() {

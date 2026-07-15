@@ -13,6 +13,12 @@ final class AppSettings {
         static let preventDisplaySleepOnPower = "preventDisplaySleepOnPower"
         static let autoLockScreenPoster = "autoLockScreenPoster"
         static let screenSaverMode = "screenSaverMode"
+        static let screenSaverIdleSeconds = "screenSaverIdleSeconds"
+        static let wallpaperModeByProfile = "wallpaperModeByProfile"
+        static let lastShuffleSpecByProfile = "lastShuffleSpecByProfile"
+        static let shuffleIntervalSeconds = "shuffleIntervalSeconds"
+        static let displayCropOffsets = "displayCropOffsets"
+        static let wallpaperScope = "wallpaperScope"
         static let favoriteCustomTitles = "favoriteCustomTitles"
         static let wallpaperCustomTitles = "wallpaperCustomTitles"
         static let wallpaperAlignment = "wallpaperAlignment"
@@ -125,6 +131,77 @@ final class AppSettings {
         }
     }
 
+    // Last-used wallpaper mode per display profile ("solo" = built-in display
+    // only, "multi" = external displays attached). Values are "fixed" or
+    // "shuffle:<sourceKey>". Restored softly when the profile changes.
+    func wallpaperMode(forProfile profile: String) -> String? {
+        (defaults.dictionary(forKey: Key.wallpaperModeByProfile) as? [String: String])?[profile]
+    }
+
+    func setWallpaperMode(_ mode: String, forProfile profile: String) {
+        var modes = defaults.dictionary(forKey: Key.wallpaperModeByProfile) as? [String: String] ?? [:]
+        modes[profile] = mode
+        defaults.set(modes, forKey: Key.wallpaperModeByProfile)
+    }
+
+    // Last shuffle spec per profile, kept even while mode is "fixed" so the
+    // mode toggle can jump back to the previous shuffle setup.
+    func lastShuffleSpec(forProfile profile: String) -> String? {
+        (defaults.dictionary(forKey: Key.lastShuffleSpecByProfile) as? [String: String])?[profile]
+    }
+
+    func setLastShuffleSpec(_ spec: String, forProfile profile: String) {
+        var specs = defaults.dictionary(forKey: Key.lastShuffleSpecByProfile) as? [String: String] ?? [:]
+        specs[profile] = spec
+        defaults.set(specs, forKey: Key.lastShuffleSpecByProfile)
+    }
+
+    var shuffleIntervalSeconds: TimeInterval {
+        get {
+            let value = defaults.double(forKey: Key.shuffleIntervalSeconds)
+            return value > 0 ? value : 600
+        }
+        set {
+            defaults.set(newValue, forKey: Key.shuffleIntervalSeconds)
+        }
+    }
+
+    // Per-display crop offsets ("x,y" strings keyed by display key); the
+    // global wallpaperCropOffset is the fallback.
+    var displayCropOffsets: [String: CGPoint] {
+        get {
+            let raw = defaults.dictionary(forKey: Key.displayCropOffsets) as? [String: String] ?? [:]
+            var offsets: [String: CGPoint] = [:]
+            for (key, value) in raw {
+                let parts = value.split(separator: ",").compactMap { Double($0) }
+                guard parts.count == 2 else {
+                    continue
+                }
+                offsets[key] = CGPoint(x: parts[0], y: parts[1])
+            }
+            return offsets
+        }
+        set {
+            let raw = newValue.mapValues { "\($0.x),\($0.y)" }
+            defaults.set(raw, forKey: Key.displayCropOffsets)
+        }
+    }
+
+    // -1 is the stored sentinel for "never" (property lists cannot hold
+    // infinity); the API surface uses TimeInterval.infinity.
+    var screenSaverIdleSeconds: TimeInterval {
+        get {
+            let value = defaults.double(forKey: Key.screenSaverIdleSeconds)
+            if value < 0 {
+                return .infinity
+            }
+            return value > 0 ? value : 180
+        }
+        set {
+            defaults.set(newValue.isFinite ? newValue : -1, forKey: Key.screenSaverIdleSeconds)
+        }
+    }
+
     // User-chosen display names for favorited wallpapers, keyed by choice ID.
     var favoriteCustomTitles: [String: String] {
         get {
@@ -181,6 +258,18 @@ final class AppSettings {
         }
     }
 
+    // "all" = one wallpaper on every display; "perDisplay" = each display
+    // uses its own. Both the global URL and per-display overrides are kept in
+    // storage at all times, so toggling scope restores the previous setup.
+    var wallpaperScopeIsAll: Bool {
+        get {
+            (defaults.string(forKey: Key.wallpaperScope) ?? "all") == "all"
+        }
+        set {
+            defaults.set(newValue ? "all" : "perDisplay", forKey: Key.wallpaperScope)
+        }
+    }
+
     func videoURL(forDisplayKey displayKey: String) -> URL? {
         guard let path = displayVideoPaths()[displayKey], !path.isEmpty else {
             return nil
@@ -203,9 +292,6 @@ final class AppSettings {
         defaults.set(paths, forKey: Key.displayVideoPaths)
     }
 
-    func clearAllDisplayVideoURLs() {
-        defaults.set([String: String](), forKey: Key.displayVideoPaths)
-    }
 
     func clearVideoURL(forDisplayKey displayKey: String) {
         var paths = displayVideoPaths()
