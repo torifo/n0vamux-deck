@@ -5,6 +5,9 @@ final class WallpaperWindowManager {
     private var configuration: WallpaperConfiguration
     private var configurationsByScreenNumber: [NSNumber: WallpaperConfiguration] = [:]
     private var controllersByScreenNumber: [NSNumber: WallpaperWindowController] = [:]
+    // Per-display crop offsets layered over whatever configuration applies;
+    // kept separate so they never pin a display to a stale video URL.
+    private var cropOffsetsByScreenNumber: [NSNumber: CGPoint] = [:]
 
     init(configuration: WallpaperConfiguration) {
         self.configuration = configuration
@@ -87,10 +90,18 @@ final class WallpaperWindowManager {
         rebuildAll()
     }
 
-    func setCropOffset(_ offset: CGPoint) {
+    func setCropOffset(_ offset: CGPoint, for screenNumber: NSNumber? = nil) {
+        if let screenNumber {
+            cropOffsetsByScreenNumber[screenNumber] = offset
+            controllersByScreenNumber[screenNumber]?.updateCropOffset(offset)
+            return
+        }
+
+        // Global: applies everywhere and clears per-display overrides.
         configuration.cropOffset = offset
-        for screenNumber in configurationsByScreenNumber.keys {
-            configurationsByScreenNumber[screenNumber]?.cropOffset = offset
+        cropOffsetsByScreenNumber.removeAll()
+        for key in configurationsByScreenNumber.keys {
+            configurationsByScreenNumber[key]?.cropOffset = offset
         }
         // Applied in place: no window rebuild, so live slider dragging is smooth.
         for controller in controllersByScreenNumber.values {
@@ -109,7 +120,11 @@ final class WallpaperWindowManager {
     }
 
     private func configuration(for screenNumber: NSNumber) -> WallpaperConfiguration {
-        configurationsByScreenNumber[screenNumber] ?? configuration
+        var resolved = configurationsByScreenNumber[screenNumber] ?? configuration
+        if let offset = cropOffsetsByScreenNumber[screenNumber] {
+            resolved.cropOffset = offset
+        }
+        return resolved
     }
 
     private static func screenNumber(for screen: NSScreen) -> NSNumber? {
