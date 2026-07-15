@@ -62,9 +62,52 @@ final class ScreenSaverModeController {
             return
         }
 
+        // A video call or presentation (Zoom, Meet, Keynote, ...) holds a
+        // display-sleep assertion even though the user isn't typing; never
+        // start the screensaver over it.
+        guard idleThreshold.isFinite else {
+            return
+        }
+
+        guard !otherAppPreventsDisplaySleep() else {
+            return
+        }
+
         if systemIdleSeconds() >= idleThreshold {
             presentOverlay()
         }
+    }
+
+    /// True when another process (not N0vaMux itself) holds an assertion that
+    /// keeps the display awake — the standard signal for active calls,
+    /// screen sharing, and video playback.
+    private func otherAppPreventsDisplaySleep() -> Bool {
+        var assertionsByProcess: Unmanaged<CFDictionary>?
+        guard
+            IOPMCopyAssertionsByProcess(&assertionsByProcess) == kIOReturnSuccess,
+            let dictionary = assertionsByProcess?.takeRetainedValue() as? [NSNumber: [[String: Any]]]
+        else {
+            return false
+        }
+
+        let ownPID = NSNumber(value: ProcessInfo.processInfo.processIdentifier)
+        let blockingTypes: Set<String> = [
+            kIOPMAssertionTypeNoDisplaySleep as String,
+            kIOPMAssertionTypePreventUserIdleDisplaySleep as String
+        ]
+
+        for (pid, assertions) in dictionary where pid != ownPID {
+            for assertion in assertions {
+                if
+                    let type = assertion[kIOPMAssertionTypeKey as String] as? String,
+                    blockingTypes.contains(type)
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     /// Seconds since the last user input event, system-wide.
