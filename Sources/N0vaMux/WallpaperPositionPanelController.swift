@@ -25,7 +25,7 @@ final class WallpaperPositionPanelController {
         self.onChange = onChange
     }
 
-    func show(globalOffset: CGPoint, targets: [Target], language: WallpaperTitleLanguage) {
+    func show(globalOffset: CGPoint, targets: [Target], language: WallpaperTitleLanguage, preselecting: NSNumber? = nil) {
         self.globalOffset = globalOffset
         self.targets = targets
 
@@ -33,6 +33,12 @@ final class WallpaperPositionPanelController {
             buildPanel(language: language)
         }
         reloadTargetPopUp(language: language)
+        if
+            let preselecting,
+            let index = targets.firstIndex(where: { $0.screenNumber == preselecting })
+        {
+            targetPopUp?.selectItem(at: index + 1)
+        }
         loadSliders(for: selectedScreenNumber())
 
         panel?.makeKeyAndOrderFront(nil)

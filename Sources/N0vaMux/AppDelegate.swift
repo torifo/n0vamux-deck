@@ -114,17 +114,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onRefreshRemoteCatalog: { [weak self] in
                 self?.refreshRemoteCatalog()
             },
-            onSetScalingMode: { [weak self, weak manager] scalingMode in
-                self?.settings.scalingMode = scalingMode
-                manager?.setScalingMode(scalingMode)
+            onSetScalingMode: { [weak self, weak manager] scalingMode, screenNumber in
+                self?.applyScalingMode(scalingMode, for: screenNumber, manager: manager)
             },
-            onSetCropOffset: { [weak self, weak manager] offset in
-                self?.settings.wallpaperCropOffset = offset
-                self?.settings.displayCropOffsets = [:]
-                manager?.setCropOffset(offset)
+            onSetCropOffset: { [weak self] offset, screenNumber in
+                self?.applyCropOffset(offset, for: screenNumber)
             },
-            onOpenPositionAdjuster: { [weak self] in
-                self?.openPositionAdjuster()
+            onOpenPositionAdjuster: { [weak self] contextScreenNumber in
+                self?.openPositionAdjuster(preselecting: contextScreenNumber)
             },
             onUpdateFavoriteCustomTitles: { [weak self] titles in
                 self?.settings.favoriteCustomTitles = titles
@@ -606,6 +603,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyDisplaySettings(to manager: WallpaperWindowManager) {
         let cropOffsets = settings.displayCropOffsets
+        let scalingModes = settings.displayScalingModes
         let applyVideoOverrides = !settings.wallpaperScopeIsAll
         for screen in NSScreen.screens {
             guard
@@ -621,7 +619,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let offset = cropOffsets[displayKey] {
                 manager.setCropOffset(offset, for: screenNumber)
             }
+            if let mode = scalingModes[displayKey] {
+                manager.setScalingMode(mode, for: screenNumber)
+            }
         }
+        pushPerDisplayAppearanceToMenu()
     }
 
     private func saveVideoURL(_ videoURL: URL, for screenNumber: NSNumber?) {
@@ -705,7 +707,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setLockScreenPoster()
     }
 
-    private func openPositionAdjuster() {
+    private func applyScalingMode(_ mode: WallpaperScalingMode, for screenNumber: NSNumber?, manager: WallpaperWindowManager?) {
+        if let screenNumber {
+            if let displayKey = DisplayIdentity.key(forScreenNumber: screenNumber) {
+                var modes = settings.displayScalingModes
+                modes[displayKey] = mode
+                settings.displayScalingModes = modes
+            }
+            manager?.setScalingMode(mode, for: screenNumber)
+        } else {
+            settings.scalingMode = mode
+            settings.displayScalingModes = [:]
+            manager?.setScalingMode(mode)
+        }
+        pushPerDisplayAppearanceToMenu()
+    }
+
+    /// Mirrors persisted per-display appearance into the menu (check states).
+    private func pushPerDisplayAppearanceToMenu() {
+        var scalingModes: [NSNumber: WallpaperScalingMode] = [:]
+        var cropOffsets: [NSNumber: CGPoint] = [:]
+        let savedModes = settings.displayScalingModes
+        let savedOffsets = settings.displayCropOffsets
+        for screen in NSScreen.screens {
+            guard
+                let screenNumber = DisplayIdentity.screenNumber(for: screen),
+                let displayKey = DisplayIdentity.key(for: screen)
+            else {
+                continue
+            }
+            if let mode = savedModes[displayKey] {
+                scalingModes[screenNumber] = mode
+            }
+            if let offset = savedOffsets[displayKey] {
+                cropOffsets[screenNumber] = offset
+            }
+        }
+        statusBarController?.setPerDisplayAppearance(scalingModes: scalingModes, cropOffsets: cropOffsets)
+    }
+
+    private func openPositionAdjuster(preselecting contextScreenNumber: NSNumber?) {
         if positionPanelController == nil {
             positionPanelController = WallpaperPositionPanelController { [weak self] screenNumber, offset in
                 self?.applyCropOffset(offset, for: screenNumber)
@@ -730,7 +771,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         positionPanelController?.show(
             globalOffset: settings.wallpaperCropOffset,
             targets: targets,
-            language: settings.titleLanguage
+            language: settings.titleLanguage,
+            preselecting: contextScreenNumber
         )
     }
 
@@ -748,6 +790,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             windowManager?.setCropOffset(offset)
             statusBarController?.setCropOffset(offset)
         }
+        pushPerDisplayAppearanceToMenu()
     }
 
     private func toggleScreenSaverMode() {

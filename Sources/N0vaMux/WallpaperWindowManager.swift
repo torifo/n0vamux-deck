@@ -8,6 +8,7 @@ final class WallpaperWindowManager {
     // Per-display crop offsets layered over whatever configuration applies;
     // kept separate so they never pin a display to a stale video URL.
     private var cropOffsetsByScreenNumber: [NSNumber: CGPoint] = [:]
+    private var scalingModesByScreenNumber: [NSNumber: WallpaperScalingMode] = [:]
 
     init(configuration: WallpaperConfiguration) {
         self.configuration = configuration
@@ -82,10 +83,18 @@ final class WallpaperWindowManager {
         }
     }
 
-    func setScalingMode(_ scalingMode: WallpaperScalingMode) {
+    func setScalingMode(_ scalingMode: WallpaperScalingMode, for screenNumber: NSNumber? = nil) {
+        if let screenNumber {
+            scalingModesByScreenNumber[screenNumber] = scalingMode
+            controllersByScreenNumber[screenNumber]?.updateConfiguration(configuration(for: screenNumber))
+            return
+        }
+
+        // Global: applies everywhere and clears per-display overrides.
         configuration.scalingMode = scalingMode
-        for screenNumber in configurationsByScreenNumber.keys {
-            configurationsByScreenNumber[screenNumber]?.scalingMode = scalingMode
+        scalingModesByScreenNumber.removeAll()
+        for key in configurationsByScreenNumber.keys {
+            configurationsByScreenNumber[key]?.scalingMode = scalingMode
         }
         rebuildAll()
     }
@@ -123,6 +132,9 @@ final class WallpaperWindowManager {
         var resolved = configurationsByScreenNumber[screenNumber] ?? configuration
         if let offset = cropOffsetsByScreenNumber[screenNumber] {
             resolved.cropOffset = offset
+        }
+        if let scalingMode = scalingModesByScreenNumber[screenNumber] {
+            resolved.scalingMode = scalingMode
         }
         return resolved
     }

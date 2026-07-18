@@ -18,6 +18,7 @@ final class AppSettings {
         static let lastShuffleSpecByProfile = "lastShuffleSpecByProfile"
         static let shuffleIntervalSeconds = "shuffleIntervalSeconds"
         static let displayCropOffsets = "displayCropOffsets"
+        static let displayScalingModes = "displayScalingModes"
         static let wallpaperScope = "wallpaperScope"
         static let favoriteCustomTitles = "favoriteCustomTitles"
         static let wallpaperCustomTitles = "wallpaperCustomTitles"
@@ -255,6 +256,18 @@ final class AppSettings {
         }
         set {
             defaults.set(newValue, forKey: Key.originalDesktopImagePaths)
+        }
+    }
+
+    // Per-display scaling modes keyed by display key; the global scalingMode
+    // is the fallback for displays without an entry.
+    var displayScalingModes: [String: WallpaperScalingMode] {
+        get {
+            let raw = defaults.dictionary(forKey: Key.displayScalingModes) as? [String: String] ?? [:]
+            return raw.compactMapValues(WallpaperScalingMode.init(rawValue:))
+        }
+        set {
+            defaults.set(newValue.mapValues(\.rawValue), forKey: Key.displayScalingModes)
         }
     }
 

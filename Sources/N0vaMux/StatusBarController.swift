@@ -125,9 +125,9 @@ final class StatusBarController {
     private let onOpenWallpaperFolder: () -> Void
     private let onSetLockScreenPoster: () -> Void
     private let onRefreshRemoteCatalog: () -> Void
-    private let onSetScalingMode: (WallpaperScalingMode) -> Void
-    private let onSetCropOffset: (CGPoint) -> Void
-    private let onOpenPositionAdjuster: () -> Void
+    private let onSetScalingMode: (WallpaperScalingMode, NSNumber?) -> Void
+    private let onSetCropOffset: (CGPoint, NSNumber?) -> Void
+    private let onOpenPositionAdjuster: (NSNumber?) -> Void
     private let onUpdateFavoriteCustomTitles: ([String: String]) -> Void
     private let onUpdateWallpaperCustomTitles: ([String: String]) -> Void
     private let onToggleLaunchAtLogin: () -> Void
@@ -150,6 +150,14 @@ final class StatusBarController {
     private var wallpapersMenuItem: NSMenuItem?
     private var modeIndicatorItem: NSMenuItem?
     private var pickerMenuObserver: MenuOpenObserver?
+    private var mainMenuObserver: MenuOpenObserver?
+    /// The display whose menu bar hosted the last menu open; appearance
+    /// settings (scaling / position) target this display when several are
+    /// connected.
+    private var contextScreenNumber: NSNumber?
+    private var settingsTargetItem: NSMenuItem?
+    private var displayScalingModes: [NSNumber: WallpaperScalingMode] = [:]
+    private var displayCropOffsets: [NSNumber: CGPoint] = [:]
     private var shuffleRotationActive = false
     private var scopeIsAll = true
     private var currentShuffleIntervalSeconds: TimeInterval
@@ -221,9 +229,9 @@ final class StatusBarController {
         onOpenWallpaperFolder: @escaping () -> Void,
         onSetLockScreenPoster: @escaping () -> Void,
         onRefreshRemoteCatalog: @escaping () -> Void,
-        onSetScalingMode: @escaping (WallpaperScalingMode) -> Void,
-        onSetCropOffset: @escaping (CGPoint) -> Void,
-        onOpenPositionAdjuster: @escaping () -> Void,
+        onSetScalingMode: @escaping (WallpaperScalingMode, NSNumber?) -> Void,
+        onSetCropOffset: @escaping (CGPoint, NSNumber?) -> Void,
+        onOpenPositionAdjuster: @escaping (NSNumber?) -> Void,
         onUpdateFavoriteCustomTitles: @escaping ([String: String]) -> Void,
         onUpdateWallpaperCustomTitles: @escaping ([String: String]) -> Void,
         onToggleLaunchAtLogin: @escaping () -> Void,
@@ -437,6 +445,11 @@ final class StatusBarController {
         menu.addItem(screenSaverModeMenuItem())
         menu.addItem(screenSaverDelayMenuItem())
         menu.addItem(startScreenSaverNowMenuItem())
+        let targetItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        targetItem.isEnabled = false
+        targetItem.isHidden = true
+        menu.addItem(targetItem)
+        settingsTargetItem = targetItem
         menu.addItem(scalingMenuItem())
         menu.addItem(alignmentMenuItem())
         menu.addItem(launchAtLoginMenuItem())
@@ -449,6 +462,11 @@ final class StatusBarController {
             item.target = self
         }
 
+        let mainObserver = MenuOpenObserver { [weak self] _ in
+            self?.refreshMenuContext()
+        }
+        menu.delegate = mainObserver
+        mainMenuObserver = mainObserver
         self.item.menu = menu
         localWallpapers = wallpapers
         self.remoteWallpapers = remoteWallpapers
@@ -1130,9 +1148,10 @@ final class StatusBarController {
     }
 
     private func updateAlignmentState() {
+        let effective = appearanceTargetScreenNumber().flatMap { displayCropOffsets[$0] } ?? currentCropOffset
         var matchedPreset = false
         for (alignment, item) in alignmentItems {
-            let matches = alignment.cropOffset == currentCropOffset
+            let matches = alignment.cropOffset == effective
             item.state = matches ? .on : .off
             matchedPreset = matchedPreset || matches
         }
@@ -1153,13 +1172,18 @@ final class StatusBarController {
             return
         }
 
-        currentCropOffset = alignment.cropOffset
+        if let target = appearanceTargetScreenNumber() {
+            displayCropOffsets[target] = alignment.cropOffset
+        } else {
+            currentCropOffset = alignment.cropOffset
+            displayCropOffsets.removeAll()
+        }
         updateAlignmentState()
-        onSetCropOffset(alignment.cropOffset)
+        onSetCropOffset(alignment.cropOffset, appearanceTargetScreenNumber())
     }
 
     @objc private func openPositionAdjuster() {
-        onOpenPositionAdjuster()
+        onOpenPositionAdjuster(appearanceTargetScreenNumber())
     }
 
     private func launchAtLoginMenuItem() -> NSMenuItem {
@@ -1644,9 +1668,14 @@ final class StatusBarController {
             return
         }
 
-        currentScalingMode = scalingMode
+        if let target = appearanceTargetScreenNumber() {
+            displayScalingModes[target] = scalingMode
+        } else {
+            currentScalingMode = scalingMode
+            displayScalingModes.removeAll()
+        }
         updateScalingState()
-        onSetScalingMode(scalingMode)
+        onSetScalingMode(scalingMode, appearanceTargetScreenNumber())
     }
 
     @objc private func toggleLaunchAtLogin(_ sender: NSMenuItem) {
@@ -1687,9 +1716,48 @@ final class StatusBarController {
     }
 
     private func updateScalingState() {
+        let effective = appearanceTargetScreenNumber().flatMap { displayScalingModes[$0] } ?? currentScalingMode
         for (mode, item) in scalingItems {
-            item.state = mode == currentScalingMode ? .on : .off
+            item.state = mode == effective ? .on : .off
         }
+    }
+
+    /// The display appearance settings should act on: the menu's host display
+    /// when several are connected, or nil (= global) with a single display.
+    private func appearanceTargetScreenNumber() -> NSNumber? {
+        NSScreen.screens.count > 1 ? contextScreenNumber : nil
+    }
+
+    /// Mirrors of the persisted per-display appearance, for menu check states.
+    func setPerDisplayAppearance(scalingModes: [NSNumber: WallpaperScalingMode], cropOffsets: [NSNumber: CGPoint]) {
+        displayScalingModes = scalingModes
+        displayCropOffsets = cropOffsets
+        updateScalingState()
+        updateAlignmentState()
+    }
+
+    /// Recomputes the context display and refreshes the target label and
+    /// check states. Called when the status bar menu opens.
+    private func refreshMenuContext() {
+        contextScreenNumber = item.button?.window?.screen.flatMap(DisplayIdentity.screenNumber(for:))
+
+        if let settingsTargetItem {
+            let screens = NSScreen.screens
+            if screens.count > 1,
+               let contextScreenNumber,
+               let index = screens.firstIndex(where: { DisplayIdentity.screenNumber(for: $0) == contextScreenNumber }) {
+                let name = displayTitle(for: screens[index], index: index)
+                settingsTargetItem.title = currentTitleLanguage == .japanese
+                    ? "設定対象: \(name)"
+                    : "Settings target: \(name)"
+                settingsTargetItem.isHidden = false
+            } else {
+                settingsTargetItem.isHidden = true
+            }
+        }
+
+        updateScalingState()
+        updateAlignmentState()
     }
 
     private func displayTitle(for screen: NSScreen, index: Int) -> String {
