@@ -21,6 +21,16 @@ swift run n0vamux -- [--fill|--fit|--stretch] /path/to/video.mp4
 
 動画のパスを指定せずに起動すると、プレースホルダーの壁紙ウィンドウが表示され、動画がなくてもディスプレイへの配置を確認できます。
 
+## インストール（ダウンロード・clone 不要）
+
+[Releases ページ](https://github.com/torifo/n0vamux-deck/releases)から最新の `N0vaMux Deck.zip` を入手し、展開して `N0vaMux Deck.app` を `アプリケーション` に移動します。
+
+このアプリは公証（notarize）されていないため、初回起動時は Gatekeeper の回避が必要です。アプリを右クリック →**開く**→**開く**、または次を実行します：
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/N0vaMux Deck.app"
+```
+
 ## clone からインストール
 
 ```sh
@@ -29,6 +39,8 @@ cd n0vamux-deck
 ./scripts/build-app.sh
 ./scripts/install-app.sh
 ```
+
+自分で配布用の zip を作るには `./scripts/package-app.sh` を実行します（`dist/N0vaMux Deck.zip` を生成）。メンテナは `./scripts/release.sh v0.1.0` でリリースを公開できます。
 
 `build-app.sh` は `dist/N0vaMux Deck.app` を作成します。`install-app.sh` はデフォルトで `$HOME/Applications` にインストールします。システム全体へ入れたい場合だけ、意図的に `INSTALL_DIR=/Applications` を指定してください。
 

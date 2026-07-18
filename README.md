@@ -21,6 +21,16 @@ swift run n0vamux -- [--fill|--fit|--stretch] /path/to/video.mp4
 
 If no video path is passed, the app opens placeholder wallpaper windows so display placement can be inspected without media.
 
+## Install (Download, No Clone)
+
+Grab the latest `N0vaMux Deck.zip` from the [Releases page](https://github.com/torifo/n0vamux-deck/releases), unzip it, and move `N0vaMux Deck.app` into `Applications`.
+
+The app is not notarized, so the first launch needs a Gatekeeper bypass: right-click the app → **Open** → **Open**, or run:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/N0vaMux Deck.app"
+```
+
 ## Install from a Clone
 
 ```sh
@@ -29,6 +39,8 @@ cd n0vamux-deck
 ./scripts/build-app.sh
 ./scripts/install-app.sh
 ```
+
+To produce a shareable zip yourself, run `./scripts/package-app.sh` (creates `dist/N0vaMux Deck.zip`). Maintainers can publish a release with `./scripts/release.sh v0.1.0`.
 
 `build-app.sh` creates `dist/N0vaMux Deck.app`. `install-app.sh` installs it to `$HOME/Applications` by default. Set `INSTALL_DIR=/Applications` if you intentionally want a system-wide install.
 
