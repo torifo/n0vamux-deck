@@ -367,6 +367,14 @@ final class StatusBarController {
 
     func refreshDisplays() {
         rebuildDisplaysMenu()
+        updateSingleDisplayVisibility()
+        updateModeIndicatorTitle()
+    }
+
+    /// With one display, "per-display wallpapers" duplicates the global
+    /// picker; hide it until a second display shows up.
+    private func updateSingleDisplayVisibility() {
+        displaysMenuItem?.isHidden = NSScreen.screens.count <= 1
     }
 
     func setLaunchAtLoginEnabled(_ enabled: Bool) {
@@ -404,6 +412,7 @@ final class StatusBarController {
         let displaysItem = NSMenuItem(title: text(.perDisplayWallpapers), action: nil, keyEquivalent: "")
         displaysItem.submenu = displaysMenu
         displaysMenuItem = displaysItem
+        displaysItem.isHidden = NSScreen.screens.count <= 1
         menu.addItem(displaysItem)
         // Opening a picker switches to its scope, so the pickers double as the
         // scope switch (with the wallpaper change as immediate feedback).
@@ -1483,13 +1492,17 @@ final class StatusBarController {
         let sep: [NSAttributedString.Key: Any] = [.font: menuFont, .foregroundColor: NSColor.secondaryLabelColor]
 
         let title = NSMutableAttributedString(string: isJapanese ? "モード: " : "Mode: ", attributes: [.font: menuFont])
-        appendPair(
-            to: title,
-            optionA: isJapanese ? "全体" : "All",
-            optionB: isJapanese ? "個別" : "Per",
-            isAActive: scopeIsAll
-        )
-        title.append(NSAttributedString(string: "  /  ", attributes: sep))
+        // With a single display the scope axis is meaningless; show only
+        // playback.
+        if NSScreen.screens.count > 1 {
+            appendPair(
+                to: title,
+                optionA: isJapanese ? "全体" : "All",
+                optionB: isJapanese ? "個別" : "Per",
+                isAActive: scopeIsAll
+            )
+            title.append(NSAttributedString(string: "  /  ", attributes: sep))
+        }
         appendPair(
             to: title,
             optionA: isJapanese ? "固定" : "Fixed",
