@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
 
+        settings.activeProfile = currentProfileKey()
         let wallpaperLibrary = WallpaperLibrary()
         let remoteWallpaperSource = RemoteWallpaperSource(titleLanguage: settings.titleLanguage)
         var configuration = AppConfiguration.parse(arguments: CommandLine.arguments)
@@ -185,12 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             manager.syncWithCurrentScreens()
-            // Reapply saved per-display wallpapers so a reattached monitor
-            // gets its own wallpaper back instead of the global one.
-            self?.applyDisplaySettings(to: manager)
-            self?.refreshCurrentWallpaperHighlights()
+            self?.handleTopologyChange(manager)
             statusBarController?.refreshDisplays()
-            self?.applyProfileModeIfChanged()
         }
 
         windowManager = manager
@@ -483,13 +480,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Softly restores the wallpaper mode remembered for the new display
     /// profile whenever displays are attached/detached. Fixed wallpapers are
     /// already restored by applyDisplaySettings; this only manages shuffle.
-    private func applyProfileModeIfChanged() {
+    /// Reacts to display attach/detach. When the profile flips (solo⇄multi)
+    /// the whole wallpaper world switches with it: that profile's global
+    /// wallpaper, per-display overrides, scope, and fixed/shuffle mode are
+    /// restored. Within the same profile it just re-applies saved per-display
+    /// settings for reattached monitors.
+    private func handleTopologyChange(_ manager: WallpaperWindowManager) {
         let profile = currentProfileKey()
-        guard profile != lastProfileKey else {
-            return
+        if profile != lastProfileKey {
+            lastProfileKey = profile
+            settings.activeProfile = profile
+            statusBarController?.setScopeIsAll(settings.wallpaperScopeIsAll)
+            applyCurrentScope()
+            restoreProfileMode()
+        } else {
+            applyDisplaySettings(to: manager)
         }
-        lastProfileKey = profile
-        restoreProfileMode()
+        refreshCurrentWallpaperHighlights()
     }
 
     private func restoreProfileMode() {

@@ -29,19 +29,31 @@ final class AppSettings {
 
     private let defaults: UserDefaults
 
+    /// Display profile that scopes the wallpaper state ("solo" = built-in
+    /// only, "multi" = external displays attached). The app sets this before
+    /// reading wallpaper state, so each profile keeps its own wallpapers,
+    /// scope, and per-display assignments.
+    var activeProfile: String = "solo"
+
+    private func profiledKey(_ base: String) -> String {
+        "\(base).\(activeProfile)"
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
 
     var globalVideoURL: URL? {
         get {
-            guard let path = defaults.string(forKey: Key.globalVideoPath), !path.isEmpty else {
+            let path = defaults.string(forKey: profiledKey(Key.globalVideoPath))
+                ?? defaults.string(forKey: Key.globalVideoPath)
+            guard let path, !path.isEmpty else {
                 return nil
             }
             return URL(fileURLWithPath: path)
         }
         set {
-            defaults.set(newValue?.standardizedFileURL.path, forKey: Key.globalVideoPath)
+            defaults.set(newValue?.standardizedFileURL.path, forKey: profiledKey(Key.globalVideoPath))
         }
     }
 
@@ -276,10 +288,12 @@ final class AppSettings {
     // storage at all times, so toggling scope restores the previous setup.
     var wallpaperScopeIsAll: Bool {
         get {
-            (defaults.string(forKey: Key.wallpaperScope) ?? "all") == "all"
+            let value = defaults.string(forKey: profiledKey(Key.wallpaperScope))
+                ?? defaults.string(forKey: Key.wallpaperScope)
+            return (value ?? "all") == "all"
         }
         set {
-            defaults.set(newValue ? "all" : "perDisplay", forKey: Key.wallpaperScope)
+            defaults.set(newValue ? "all" : "perDisplay", forKey: profiledKey(Key.wallpaperScope))
         }
     }
 
@@ -302,17 +316,19 @@ final class AppSettings {
     func setVideoURL(_ videoURL: URL?, forDisplayKey displayKey: String) {
         var paths = displayVideoPaths()
         paths[displayKey] = videoURL?.standardizedFileURL.path
-        defaults.set(paths, forKey: Key.displayVideoPaths)
+        defaults.set(paths, forKey: profiledKey(Key.displayVideoPaths))
     }
 
 
     func clearVideoURL(forDisplayKey displayKey: String) {
         var paths = displayVideoPaths()
         paths.removeValue(forKey: displayKey)
-        defaults.set(paths, forKey: Key.displayVideoPaths)
+        defaults.set(paths, forKey: profiledKey(Key.displayVideoPaths))
     }
 
     private func displayVideoPaths() -> [String: String] {
-        defaults.dictionary(forKey: Key.displayVideoPaths) as? [String: String] ?? [:]
+        (defaults.dictionary(forKey: profiledKey(Key.displayVideoPaths)) as? [String: String])
+            ?? (defaults.dictionary(forKey: Key.displayVideoPaths) as? [String: String])
+            ?? [:]
     }
 }
