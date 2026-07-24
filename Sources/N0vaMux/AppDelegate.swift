@@ -208,6 +208,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         screenSaverModeController.startMonitoring()
         globalShortcutController.start()
         refreshRemoteCatalog()
+        // Leftover saved originals mean the last session never terminated
+        // cleanly (crash / forced reboot); put the real desktop pictures back
+        // before fresh posters overwrite what "original" means.
+        restoreOriginalDesktopPictures()
         applyAutoLockScreenPosterIfEnabled()
     }
 
@@ -245,7 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Puts back the macOS desktop pictures that Set Lock Screen Poster
     /// replaced, so quitting the app returns the desktop to its prior state.
     private func restoreOriginalDesktopPictures() {
-        let savedPaths = settings.originalDesktopImagePaths
+        var savedPaths = settings.originalDesktopImagePaths
         guard !savedPaths.isEmpty else {
             return
         }
@@ -259,10 +263,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 continue
             }
 
-            try? NSWorkspace.shared.setDesktopImageURL(URL(fileURLWithPath: path), for: screen, options: [:])
+            do {
+                try NSWorkspace.shared.setDesktopImageURL(URL(fileURLWithPath: path), for: screen, options: [:])
+                savedPaths.removeValue(forKey: displayKey)
+            } catch {
+                NSLog("N0vaMux: failed to restore desktop picture for %@: %@", displayKey, String(describing: error))
+            }
         }
 
-        settings.originalDesktopImagePaths = [:]
+        // Keep entries that could not be restored (display disconnected,
+        // restore failed) so a later launch or quit can retry them.
+        settings.originalDesktopImagePaths = savedPaths
     }
 
     /// Remembers the current desktop picture per display, unless it is one of
