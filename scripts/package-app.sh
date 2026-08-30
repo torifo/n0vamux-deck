@@ -15,6 +15,7 @@ if [[ ! -d "$APP_PATH" ]]; then
   exit 1
 fi
 
+mkdir -p "$DIST_DIR"
 rm -f "$ZIP_PATH"
 # ditto keeps the bundle structure macOS expects (better than plain zip).
 ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$ZIP_PATH"

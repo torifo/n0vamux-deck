@@ -5,8 +5,12 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="N0vaMux Deck"
 BUNDLE_ID="dev.torifo.n0vamux-deck"
 CONFIGURATION="${CONFIGURATION:-release}"
-DIST_DIR="$ROOT_DIR/dist"
-APP_DIR="$DIST_DIR/$APP_NAME.app"
+# Stage the bundle inside .build rather than dist/. A second .app carrying our
+# bundle id anywhere Spotlight indexes gets registered with LaunchServices and
+# shows up as a duplicate "N0vaMux Deck" beside the installed app. Dot
+# directories are skipped by that indexing, so the build output stays invisible
+# to it; dist/ keeps only the packaged zip.
+APP_DIR="$ROOT_DIR/.build/app/$APP_NAME.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
