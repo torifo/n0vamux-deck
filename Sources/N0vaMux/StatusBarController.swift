@@ -80,6 +80,7 @@ private enum MenuText {
     case startScreenSaverNow
     case screenSaverDelay
     case resyncDisplays
+    case playbackStillFallback
     case quit
     case localVideos
     case loadingCatalog
@@ -172,6 +173,10 @@ final class StatusBarController {
     private var displayVideoURLs: [NSNumber: URL]
     private var remoteStatusTitle: String?
     private var remoteStatusMenuItem: NSMenuItem?
+    private var isDownloading = false
+    private var isPlaybackDegraded = false
+    private var playbackWarningItem: NSMenuItem?
+    private var playbackWarningSeparator: NSMenuItem?
     private var selectedShuffleChoiceIDs: Set<String> = []
     private var favoriteChoiceIDs: Set<String> = []
     private var enabledGames: Set<WallpaperGame> = Set(WallpaperGame.allCases)
@@ -346,13 +351,41 @@ final class StatusBarController {
     /// Swaps the menu bar icon for a download arrow while a wallpaper is
     /// downloading, so there is visible feedback outside the open menu.
     private func setStatusIconDownloading(_ downloading: Bool) {
-        let symbolName = downloading ? "arrow.down.circle" : "rectangle.stack"
+        isDownloading = downloading
+        refreshStatusIcon()
+    }
+
+    /// Shows or clears the warning that a wallpaper fell back to a still
+    /// frame. The menu line runs the same resync as "Resync Displays".
+    func setPlaybackDegraded(_ degraded: Bool) {
+        guard degraded != isPlaybackDegraded else {
+            return
+        }
+        isPlaybackDegraded = degraded
+        playbackWarningItem?.isHidden = !degraded
+        playbackWarningSeparator?.isHidden = !degraded
+        refreshStatusIcon()
+    }
+
+    /// The menu bar icon doubles as a status light: a download arrow while a
+    /// wallpaper downloads, a warning while any wallpaper is stuck on a still
+    /// frame, the usual stack otherwise.
+    private func refreshStatusIcon() {
+        let symbolName: String
+        if isDownloading {
+            symbolName = "arrow.down.circle"
+        } else if isPlaybackDegraded {
+            symbolName = "exclamationmark.triangle"
+        } else {
+            symbolName = "rectangle.stack"
+        }
         if let icon = NSImage(systemSymbolName: symbolName, accessibilityDescription: "N0vaMux Deck") {
             icon.size = NSSize(width: 17, height: 17)
             icon.isTemplate = true
             item.button?.image = icon
         }
-        item.button?.appearsDisabled = downloading
+        item.button?.appearsDisabled = isDownloading
+        item.button?.toolTip = isPlaybackDegraded ? text(.playbackStillFallback) : "N0vaMux Deck"
     }
 
     func setRemoteCatalogError() {
@@ -403,8 +436,21 @@ final class StatusBarController {
             item.button?.title = "N0vaMux"
         }
         item.button?.toolTip = "N0vaMux Deck"
+        // configure() also runs on a language change; keep any warning shown.
+        refreshStatusIcon()
 
         let menu = NSMenu()
+        // Hidden unless a wallpaper fell back to a still frame. Clicking it
+        // resyncs, which rebuilds every wallpaper with a fresh player.
+        let warningItem = NSMenuItem(title: text(.playbackStillFallback), action: #selector(resyncDisplays), keyEquivalent: "")
+        warningItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        warningItem.isHidden = !isPlaybackDegraded
+        menu.addItem(warningItem)
+        playbackWarningItem = warningItem
+        let warningSeparator = NSMenuItem.separator()
+        warningSeparator.isHidden = !isPlaybackDegraded
+        menu.addItem(warningSeparator)
+        playbackWarningSeparator = warningSeparator
         let wallpapersItem = NSMenuItem(title: text(.allDisplaysWallpaper), action: nil, keyEquivalent: "")
         wallpapersItem.submenu = wallpapersMenu
         wallpapersMenuItem = wallpapersItem
@@ -1058,6 +1104,8 @@ final class StatusBarController {
         case (.japanese, .startScreenSaverNow): return "今すぐスクリーンセーバーモード"
         case (.english, .resyncDisplays): return "Resync Displays"
         case (.japanese, .resyncDisplays): return "ディスプレイを再同期"
+        case (.english, .playbackStillFallback): return "Playback stopped, showing a still frame — click to resync"
+        case (.japanese, .playbackStillFallback): return "再生が止まったため静止画を表示中 — クリックで再同期"
         case (.english, .quit): return "Quit N0vaMux"
         case (.japanese, .quit): return "N0vaMux を終了"
         case (.english, .localVideos): return "Local Videos"

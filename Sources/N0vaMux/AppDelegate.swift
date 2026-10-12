@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var didRestoreLaunchShuffleMode = false
     private let settings = AppSettings()
     private let lockScreenPosterExporter = LockScreenPosterExporter()
+    private var playbackHealthObserver: NSObjectProtocol?
+    /// Wallpaper views (desktop or screensaver) currently stuck on a still frame.
+    private var degradedPlaybackViewIDs: Set<UUID> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -198,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.sleepPreventionController = sleepPreventionController
         self.screenSaverModeController = screenSaverModeController
         self.globalShortcutController = globalShortcutController
+        observePlaybackHealth()
 
         statusBarController.setScopeIsAll(settings.wallpaperScopeIsAll)
         applyDisplaySettings(to: manager)
@@ -244,6 +248,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startScreenSaverNow() {
         screenSaverModeController?.presentNow()
+    }
+
+    private func observePlaybackHealth() {
+        playbackHealthObserver = NotificationCenter.default.addObserver(
+            forName: WallpaperPlaybackHealth.didChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard
+                let viewID = notification.userInfo?[WallpaperPlaybackHealth.viewIDKey] as? UUID,
+                let degraded = notification.userInfo?[WallpaperPlaybackHealth.degradedKey] as? Bool
+            else {
+                return
+            }
+            Task { @MainActor [weak self] in
+                self?.updatePlaybackHealth(viewID: viewID, degraded: degraded)
+            }
+        }
+    }
+
+    /// The menu bar warning stays up while any wallpaper is on a still frame.
+    /// A resync closes those views, which withdraws their warnings.
+    private func updatePlaybackHealth(viewID: UUID, degraded: Bool) {
+        if degraded {
+            degradedPlaybackViewIDs.insert(viewID)
+        } else {
+            degradedPlaybackViewIDs.remove(viewID)
+        }
+        statusBarController?.setPlaybackDegraded(!degradedPlaybackViewIDs.isEmpty)
     }
 
     /// Puts back the macOS desktop pictures that Set Lock Screen Poster
