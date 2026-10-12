@@ -45,17 +45,7 @@ final class LockScreenPosterExporter {
             return NSImage(cgImage: croppedImage, size: NSSize(width: targetSize.width, height: targetSize.height))
         }
 
-        let asset = AVURLAsset(url: videoURL)
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-
-        let time = CMTime(seconds: 1, preferredTimescale: 600)
-        let cgImage = try await Task.detached(priority: .userInitiated) {
-            try generator.copyCGImage(at: time, actualTime: nil)
-        }.value
-
+        let cgImage = try await VideoFrameGrabber.frame(from: videoURL)
         let targetSize = pixelSize(for: screen)
         let croppedImage = centerCroppedImage(cgImage, targetSize: targetSize)
         return NSImage(cgImage: croppedImage, size: NSSize(width: targetSize.width, height: targetSize.height))
