@@ -10,6 +10,7 @@ final class VideoWallpaperView: NSView {
     private var scalingMode: WallpaperScalingMode = .fill
     private var cropOffset: CGPoint = WallpaperConfiguration.centeredCropOffset
     private var mediaSize: CGSize?
+    private var isStopped = false
 
     init(configuration: WallpaperConfiguration) {
         super.init(frame: .zero)
@@ -33,6 +34,26 @@ final class VideoWallpaperView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // AppKit can keep a removed view alive long after it leaves the
+        // window, so don't wait for deallocation: stop decoding now.
+        if window == nil {
+            stopPlayback()
+        }
+    }
+
+    /// Stops playback for good. Runs when the view leaves its window, and
+    /// when that window closes (closing does not detach the view, so the
+    /// window controllers call this themselves).
+    func stopPlayback() {
+        guard !isStopped else {
+            return
+        }
+        isStopped = true
+        tearDownPlayer()
     }
 
     override func layout() {
@@ -123,6 +144,15 @@ final class VideoWallpaperView: NSView {
         if usesAlignedFill {
             loadVideoSize(from: item.asset)
         }
+    }
+
+    private func tearDownPlayer() {
+        playerLooper?.disableLooping()
+        playerLooper = nil
+        player?.pause()
+        player = nil
+        playerLayer?.removeFromSuperlayer()
+        playerLayer = nil
     }
 
     private func loadVideoSize(from asset: AVAsset) {

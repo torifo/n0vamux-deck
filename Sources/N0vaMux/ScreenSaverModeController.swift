@@ -194,6 +194,7 @@ private final class OverlayWindowController {
     }
 
     func close() {
+        (window.contentView as? VideoWallpaperView)?.stopPlayback()
         window.close()
     }
 }

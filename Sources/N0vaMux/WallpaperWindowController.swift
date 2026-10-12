@@ -70,6 +70,10 @@ final class WallpaperWindowController {
     }
 
     func close() {
+        // Closing leaves the views attached, so stop their players explicitly.
+        for case let wallpaperView as VideoWallpaperView in window.contentView?.subviews ?? [] {
+            wallpaperView.stopPlayback()
+        }
         window.close()
     }
 
