@@ -19,7 +19,7 @@ The first product promise is reliable multi-monitor behavior across irregular di
 This is an app, not a developer utility, so it belongs under:
 
 ```text
-~/dev/app/n0vamux
+n0vamux
 ```
 
 A future top-level `wallpaper/` category can wait until there are multiple wallpaper-related products.
@@ -141,7 +141,7 @@ N0vaMux Deck は macOS 専用のライブ壁紙アプリで、原神など HoYov
 開発者向けユーティリティではなくアプリなので、次の場所に置きます：
 
 ```text
-~/dev/app/n0vamux
+n0vamux
 ```
 
 トップレベルに `wallpaper/` カテゴリを作るのは、壁紙関連のプロダクトが複数になってからで十分です。
